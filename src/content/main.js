@@ -347,12 +347,31 @@
   // already has it, so nothing is actually exposed that was not exposed already.
   const ID_TOKEN_KEY = /^CognitoIdentityServiceProvider\.[^.]+\.[^.]+\.idToken$/;
 
+  let reportedStorage = false;
+
   function localToken() {
+    let keys;
     try {
-      for (const k of Object.keys(localStorage)) {
-        if (ID_TOKEN_KEY.test(k)) return localStorage.getItem(k) || null;
-      }
-    } catch { /* storage can be blocked outright */ }
+      keys = Object.keys(localStorage);
+    } catch (err) {
+      if (!reportedStorage) { reportedStorage = true; console.warn('[PHH] localStorage unreadable:', err.message); }
+      return null;
+    }
+    for (const k of keys) {
+      if (ID_TOKEN_KEY.test(k)) return localStorage.getItem(k) || null;
+    }
+    // Names only, never values. Distinguishes "content script sees nothing" from
+    // "sees the store but the key is shaped differently" - two very different faults,
+    // and reported once rather than every five minutes.
+    if (!reportedStorage) {
+      reportedStorage = true;
+      const cognito = keys.filter(k => /cognito/i.test(k));
+      console.info(
+        `[PHH] no ID token key in localStorage. ${keys.length} keys visible` +
+        (cognito.length ? `; Cognito-like: ${JSON.stringify(cognito)}` : '; none look like Cognito') +
+        `. All keys: ${JSON.stringify(keys)}`
+      );
+    }
     return null;
   }
 
