@@ -32,22 +32,20 @@ continuation of any earlier POTA browser extension.
 2. **Load unpacked** → select this directory
 3. Open <https://pota.app> and view the spot list
 
-Each row gains a badge reading `#<spotId> ×<spots> <minutes>m`, with the matched feed
-record in its tooltip.
+Preferences are at `chrome://extensions` → **Details** → **Extension options**.
 
-## What stage 1 is for
-
-To retire the riskiest assumption in the design before anything is built on it.
+## How it works
 
 The site reuses row elements and mutates their content in place. A row that showed one
 activation moments ago may now show another — no element replaced, no user action, since
 the list sorts by most-recent spot and re-spots arrive continuously. So the presence of
 an annotation never proves it is still correct.
 
-The skeleton therefore treats the **feed** as the source of truth and the DOM purely as
-a place to draw. It matches on `activator + reference`, verified unique across the live
-feed, and deliberately never reads frequency from the page — that field is user-entered
-and drifts by ±100 Hz on RBN-fed spots.
+It therefore treats the **feed** as the source of truth and the DOM purely as a place to
+draw. Rows are matched on `activator + reference`, verified unique across the live feed,
+and frequency is deliberately never read from the page — that field is user-entered and
+drifts by ±100 Hz on spots re-posted by the Reverse Beacon Network, so it must not carry
+structural weight.
 
 ### Reading the diagnostics
 
@@ -101,7 +99,12 @@ Both of the site's layouts are handled by adapters in `src/content/adapters.js`,
 only module that knows anything about page markup. An adapter yields just
 `{ activator, reference }` per row; every other field comes from the feed.
 
-The tabular layout is the one being built against; the card adapter needs verification.
+Both adapters are verified against captured markup — see Tests.
+
+The layout is **viewport-driven**, not a stored preference: narrowing the window crosses
+a responsive breakpoint and the list switches between the two. Binding is therefore
+re-checked continuously rather than established once, since the previous layout's
+container is torn down at the switch.
 
 ## Structure
 
@@ -137,3 +140,27 @@ from page CORS and responses can actually be read.
 7. Rotator
 
 Stages 1–3 constitute a usable tool for a hunter.
+
+## Tests
+
+```bash
+node test/run.js
+```
+
+No dependencies. `src/lib/` is DOM-free and tested directly; the layout adapters run
+against markup captured from the live site through a minimal DOM shim in `test/dom.js`
+— just enough of `querySelector`, `textContent`, `.cells` and friends to run the
+adapters unmodified.
+
+The adapter tests are the ones that earn their keep: a change to pota.app's page
+structure fails a test run rather than silently emptying every annotation.
+
+Fixtures in `test/fixtures/` are trimmed from real page captures and keep the cases
+that actually broke things — compound callsigns (`F4NBH/P`), RBN-sourced spots, a
+`.v-card` that is *not* a spot, and a header row with no park link. Synthetic cases
+cover what captured markup cannot: lowercase input, a malformed park link, and a
+missing activator cell.
+
+The suite was validated by mutation: each guard in `adapters.js` was broken in turn
+and the run confirmed to fail. Three mutations survived the first attempt and the
+tests were strengthened until none did.
