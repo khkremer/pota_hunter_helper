@@ -22,6 +22,10 @@
   let pending = false;
   let lastSpots = [];
   let lastRefresh = 0;
+  let settings = self.PHH_SETTINGS.DEFAULTS;
+  // Bumped whenever settings change, so already-annotated rows are re-rendered
+  // rather than skipped by the identity check.
+  let settingsGen = 0;
 
   // Instrumentation for the soak test: if matching is ever wrong, these move.
   // NOTE: these are cumulative row-visits across all passes, not current state.
@@ -74,17 +78,97 @@
     return el;
   }
 
-  // Update in place - never blind-append, or stale badges accumulate on a row whose
-  // content has changed underneath them (FR-1.7).
+  function chip(cls, text, title) {
+    const s = document.createElement('span');
+    s.className = 'phh-chip ' + cls;
+    s.textContent = text;
+    if (title) s.title = title;
+    return s;
+  }
+
+  function lookupLink(label, href, title) {
+    const a = document.createElement('a');
+    a.className = 'phh-chip phh-link';
+    a.textContent = label;
+    a.href = href;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.title = title;
+    // The row itself is clickable in places; don't let a lookup trigger it.
+    a.addEventListener('click', e => e.stopPropagation());
+    return a;
+  }
+
+  // Rebuilt wholesale on every identity change rather than appended to. Injected
+  // nodes survive the site's in-place content patching, so a stale chip would
+  // otherwise sit there looking authoritative while describing a different spot
+  // (FR-1.7).
   function annotate(row, spot) {
     const el = badgeFor(row);
-    const mins = Math.max(0, Math.round((spot.expire ?? 0) / 60));
-    el.textContent = `#${spot.spotId} ×${spot.count} ${mins}m`;
+    el.textContent = '';
+
+    const band = PHH_BANDS.bandFor(spot.frequency);
+    const mins = PHH_SPOTINFO.minutesLeft(spot);
+    const self_ = PHH_SPOTINFO.isSelfSpot(spot);
+    const auto = PHH_SPOTINFO.isAutomatic(spot);
+    const rbn = PHH_SPOTINFO.rbnDetail(spot);
+    const comment = PHH_SPOTINFO.bestComment(spot);
+
+    if (settings.showBand) {
+      el.append(band
+        ? chip('phh-band', band, `${spot.frequency} kHz`)
+        // A frequency in no allocation is almost always MHz typed where kHz was
+        // expected. Flag it rather than guessing a band (FR-2.11).
+        : chip('phh-band phh-warn', '?',
+               `${spot.frequency} kHz is in no amateur band — probably mistyped`));
+    }
+
+    if (settings.showLifetime) {
+      el.append(chip('phh-life' + (mins <= 5 ? ' phh-fading' : ''), `${mins}m`,
+        `Drops off the list in ${mins} min unless re-spotted (${spot.count} spots so far)`));
+    }
+
+    if (settings.showSelfSpot) {
+      const label = self_ ? 'self' : auto ? 'auto' : 'hunter';
+      const why = self_ ? 'Spotted by the activator'
+        : auto ? `Automatic spot via ${spot.spotter}`
+        : `Spotted by ${spot.spotter}`;
+      el.append(chip('phh-src phh-src-' + label, label, why));
+    }
+
+    if (settings.showRbnDetail && rbn) {
+      const parts = [];
+      if (rbn.db !== null) parts.push(`${rbn.db}dB`);
+      if (rbn.wpm !== null) parts.push(`${rbn.wpm}wpm`);
+      el.append(chip('phh-rbn', parts.join(' '),
+        `Reverse Beacon report via ${spot.spotter}`));
+    }
+
+    if (settings.linkQrz) {
+      el.append(lookupLink('QRZ', `https://www.qrz.com/db/${encodeURIComponent(spot.activator)}`,
+        `Callbook entry for ${spot.activator}`));
+    }
+    if (settings.linkRbn) {
+      el.append(lookupLink('RBN', `https://www.reversebeacon.net/main.php?spotted_call=${encodeURIComponent(spot.activator)}`,
+        `Where ${spot.activator} is being heard`));
+    }
+    if (settings.linkPskReporter) {
+      el.append(lookupLink('PSK', `https://pskreporter.info/pskmap?callsign=${encodeURIComponent(spot.activator)}`,
+        `Reception reports for ${spot.activator}`));
+    }
+
+    if (settings.showActivatorComment && comment?.fromActivator) {
+      const c = document.createElement('span');
+      c.className = 'phh-comment';
+      c.textContent = comment.text;
+      c.title = `${spot.activator}: ${comment.text}`;
+      el.append(c);
+    }
+
     el.title =
       `${spot.activator} @ ${spot.reference}\n` +
-      `${spot.frequency} kHz ${spot.mode || '(no mode)'}\n` +
-      `source: ${spot.source}\n` +
-      `spotId ${spot.spotId}, ${spot.count} spots, expires in ${mins} min`;
+      `${spot.frequency} kHz${band ? ` (${band})` : ' — no amateur band'} ${spot.mode || '(no mode)'}\n` +
+      `${spot.count} spots, source ${spot.source}, ${mins} min left`;
   }
 
   function observe() {
@@ -153,8 +237,11 @@
         }
 
         // Identity stamp, not badge-presence, is the only safe skip condition (FR-1.8).
-        if (row.__phhSpotId === spot.spotId) { stats.skipped++; continue; }
-        row.__phhSpotId = spot.spotId;
+        // The settings generation is folded in so a preference change re-renders
+        // rows whose spot has not otherwise changed.
+        const stamp = `${spot.spotId}:${settingsGen}`;
+        if (row.__phhStamp === stamp) { stats.skipped++; continue; }
+        row.__phhStamp = stamp;
         annotate(row, spot);
         stats.annotated++;
       }
@@ -195,6 +282,10 @@
     if (!onSpotsPage()) unbind('left spots page');
     heartbeat();                   // rebind at once if possible, else on the next tick
   });
+
+  // Preferences take effect on any open spot list without a reload (FR-9.1).
+  self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; schedule(); });
+  self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; schedule(); });
 
   setInterval(heartbeat, HEARTBEAT_MS);
   heartbeat();

@@ -1,0 +1,53 @@
+// Settings: defaults, persistence, and change notification.
+//
+// FR-9.2 - a fresh install with no configuration must already be useful to a hunter,
+// so every default here is chosen to be worth having rather than to be unobtrusive.
+// FR-2.6 - every indicator is individually switchable.
+// FR-9.5 - unknown keys added by a later version take their default without
+// discarding what the user has already set.
+
+(() => {
+  'use strict';
+
+  const DEFAULTS = {
+    // Derived from the spot feed - no authentication needed for any of these.
+    showBand: true,             // band derived from frequency
+    showLifetime: true,         // minutes before the activation drops off
+    showSelfSpot: true,         // posted by the activator vs. relayed by others
+    showRbnDetail: true,        // signal strength and code speed from RBN comments
+    showActivatorComment: true, // the activator's own words, not the last re-spotter's
+
+    // External lookups. QRZ is the one hunters reach for constantly; the others are
+    // useful but add clutter to a dense table, so they start off.
+    linkQrz: true,
+    linkRbn: false,
+    linkPskReporter: false
+  };
+
+  const KEY = 'settings';
+
+  async function load() {
+    const stored = await chrome.storage.local.get(KEY);
+    // Defaults first so a key added in a later version appears without wiping
+    // anything the user has already chosen.
+    return { ...DEFAULTS, ...(stored[KEY] || {}) };
+  }
+
+  async function save(patch) {
+    const current = await load();
+    const next = { ...current, ...patch };
+    await chrome.storage.local.set({ [KEY]: next });
+    return next;
+  }
+
+  // Settings must take effect without reloading the page.
+  function onChange(fn) {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes[KEY]) {
+        fn({ ...DEFAULTS, ...(changes[KEY].newValue || {}) });
+      }
+    });
+  }
+
+  self.PHH_SETTINGS = { DEFAULTS, load, save, onChange };
+})();

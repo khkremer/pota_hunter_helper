@@ -4,8 +4,24 @@ A Chrome extension that annotates the [POTA.app](https://pota.app) spot list wit
 information a hunter needs at a glance — which parks, locations and bands are still
 needed, and which contacts would not count.
 
-**Status: stage 1, walking skeleton.** It matches live spot-feed records to rendered
-rows and shows a diagnostic badge. No authentication, no logging, no rig control yet.
+**Status: stage 2.** Annotates each spot with information derived from the public feed.
+No sign-in, no logging, no rig control yet — and nothing here needs a POTA account.
+
+## What it shows
+
+Each spot gains a row of chips, every one individually switchable in the options page:
+
+| Chip | Meaning |
+|---|---|
+| `20M` | Band, derived from the spotted frequency. The feed carries no band field. |
+| `?` | The frequency falls in **no** amateur allocation — almost always MHz typed where kHz was expected. Flagged rather than guessed at. |
+| `12m` | Minutes before the activation drops off. It vanishes 30 minutes after its last spot; underlined when under five. |
+| `self` `hunter` `auto` | Who spotted it — the activator announcing themselves, another operator confirming they are audible, or automation. About 40% are self-spots. |
+| `23dB 22wpm` | Signal strength and code speed, parsed from Reverse Beacon reports (~21% of spots). |
+| *comment* | The **activator's own** most recent words — `QRT`, `3-fer: US-1585 US-4567`, `QSY 20m` — not the last re-spotter's, which is often automated boilerplate. Present on ~63% of spots. |
+| `QRZ` | Lookup links for the activator. RBN and PSK Reporter are available too, off by default. |
+
+Preferences apply to any open spot list immediately, without reloading.
 
 This is an independent implementation. It is not derived from, affiliated with, or a
 continuation of any earlier POTA browser extension.
@@ -90,20 +106,30 @@ The tabular layout is the one being built against; the card adapter needs verifi
 ## Structure
 
 ```
-manifest.json              MV3, minimal permissions - pota.app and its API only
+manifest.json              MV3, minimal permissions - pota.app, its API, storage
 src/background.js          service worker; owns all network access
+src/lib/bands.js           frequency -> band name; pure, no DOM
+src/lib/spotinfo.js        derived facts about a spot; pure, no DOM
+src/lib/settings.js        defaults, persistence, change notification
 src/content/adapters.js    the only module aware of page markup
 src/content/main.js        matching, annotation, mutation handling
 src/content/styles.css
+src/options.html/.js       preferences
 ```
+
+`src/lib/` is deliberately DOM-free and therefore testable outside a browser, which is
+where the band table and the derived-fact helpers are exercised.
 
 Network requests are issued from the service worker, where host permissions exempt them
 from page CORS and responses can actually be read.
 
 ## Roadmap
 
-1. **Walking skeleton** ← here
-2. Public-data features — display controls, filtering, external links
+1. ~~Walking skeleton~~ — done
+2. **Public-data features** ← here. Feed-derived indicators and lookup links are in;
+   filtering and per-spot dismiss/highlight still to come (the latter needs state that
+   expires with the activation, or a dismissal will silently suppress the same park's
+   *next* activation weeks later)
 3. Authentication, then needed-park and needed-location indicators
 4. Logging via a local proxy
 5. Rig control

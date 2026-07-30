@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pota Hunter Helper — Options</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      margin: 0; padding: 24px; max-width: 640px;
+    }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    .sub { opacity: .7; margin: 0 0 24px; }
+    fieldset { border: 1px solid rgba(128,128,128,.35); border-radius: 8px; margin: 0 0 18px; padding: 12px 16px 14px; }
+    legend { font-weight: 600; padding: 0 6px; }
+    label { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; cursor: pointer; }
+    input[type=checkbox] { margin: 3px 0 0; flex: none; }
+    .name { font-weight: 500; }
+    .hint { display: block; opacity: .7; font-size: 13px; }
+    #saved { opacity: 0; transition: opacity .2s; font-size: 13px; }
+    #saved.on { opacity: .8; }
+  </style>
+</head>
+<body>
+  <h1>Pota Hunter Helper</h1>
+  <p class="sub">Everything below is derived from the public spot feed. No sign-in required.</p>
+
+  <fieldset>
+    <legend>Spot information</legend>
+
+    <label><input type="checkbox" data-key="showBand">
+      <span><span class="name">Band</span>
+      <span class="hint">Derived from the spotted frequency. Shows <code>?</code> when the frequency falls in no amateur allocation — usually MHz typed where kHz was expected.</span></span></label>
+
+    <label><input type="checkbox" data-key="showLifetime">
+      <span><span class="name">Time remaining</span>
+      <span class="hint">Activations drop off the list 30 minutes after their last spot.</span></span></label>
+
+    <label><input type="checkbox" data-key="showSelfSpot">
+      <span><span class="name">Who spotted it</span>
+      <span class="hint">Distinguishes the activator announcing themselves from hunters or automation confirming they are audible.</span></span></label>
+
+    <label><input type="checkbox" data-key="showRbnDetail">
+      <span><span class="name">Signal strength and code speed</span>
+      <span class="hint">Parsed from Reverse Beacon Network reports, which cover roughly a quarter of spots.</span></span></label>
+
+    <label><input type="checkbox" data-key="showActivatorComment">
+      <span><span class="name">Activator’s own comment</span>
+      <span class="hint">Preferred over the last re-spotter’s, which is often automated boilerplate. The two differ on about two thirds of spots.</span></span></label>
+  </fieldset>
+
+  <fieldset>
+    <legend>Lookup links</legend>
+    <label><input type="checkbox" data-key="linkQrz">
+      <span><span class="name">QRZ</span><span class="hint">Callbook entry for the activator.</span></span></label>
+    <label><input type="checkbox" data-key="linkRbn">
+      <span><span class="name">Reverse Beacon Network</span><span class="hint">Where the activator is currently being heard.</span></span></label>
+    <label><input type="checkbox" data-key="linkPskReporter">
+      <span><span class="name">PSK Reporter</span><span class="hint">Reception reports, most useful for digital modes.</span></span></label>
+  </fieldset>
+
+  <p id="saved">Saved.</p>
+
+  <script src="lib/settings.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

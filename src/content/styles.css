@@ -1,16 +1,62 @@
-/* Deliberately plain for the skeleton. Legibility work belongs with the real
-   indicators (FR-2.7), which must not rely on color alone. */
+/* Indicators must be distinguishable at a glance AND without relying on colour
+   alone (FR-2.7), so each chip carries a distinct weight, border or style as well
+   as a hue, and every one has an explanatory tooltip. */
 
 .phh-badge {
-  display: inline-block;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
   margin-left: 6px;
+  vertical-align: middle;
+}
+
+.phh-chip {
+  display: inline-block;
   padding: 0 5px;
   border: 1px solid currentColor;
   border-radius: 3px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
   line-height: 16px;
-  opacity: 0.75;
   white-space: nowrap;
-  vertical-align: middle;
+  opacity: .85;
+}
+
+/* Band is the most-scanned value, so it is the most solid thing on the row. */
+.phh-band { font-weight: 700; border-width: 2px; }
+
+/* A frequency in no amateur allocation - almost always MHz typed where kHz was
+   expected. Marked by shape (dashed) as well as colour, since colour alone is not
+   allowed to carry meaning. */
+.phh-band.phh-warn {
+  border-style: dashed;
+  font-weight: 700;
+  color: #b3261e;
+}
+@media (prefers-color-scheme: dark) { .phh-band.phh-warn { color: #f2b8b5; } }
+
+.phh-life { opacity: .7; }
+/* About to drop off the list: underlined as well as emphasised. */
+.phh-fading { text-decoration: underline dotted; opacity: 1; font-weight: 600; }
+
+.phh-src { opacity: .7; text-transform: lowercase; }
+.phh-src-self { font-weight: 700; opacity: .95; }   /* the activator's own word */
+.phh-src-auto { font-style: italic; }               /* machine-generated */
+
+.phh-rbn { opacity: .75; }
+
+.phh-link { text-decoration: none; opacity: .8; font-weight: 600; }
+.phh-link:hover { opacity: 1; text-decoration: underline; }
+
+/* The activator's own words. Given room to read, but capped so one talkative
+   operator cannot reflow the table. */
+.phh-comment {
+  font-size: 11px;
+  font-style: italic;
+  opacity: .8;
+  max-width: 22ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
