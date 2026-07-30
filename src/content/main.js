@@ -31,7 +31,11 @@
   // arrive - the user need not be signed in. Every indicator that depends on it is
   // suppressed while it is null: claiming every park is needed would be worse than
   // claiming nothing (DR-2.1).
-  let hunted = null;             // { state, parks:Set, locations:Map }
+  let hunted = null;             // { state, parks:Set, locations:Set }
+
+  // Set once the extension context is gone; everything then becomes a no-op.
+  let dead = false;
+  const timers = [];
 
   // Instrumentation for the soak test: if matching is ever wrong, these move.
   // NOTE: these are cumulative row-visits across all passes, not current state.
@@ -57,20 +61,60 @@
     } catch { /* diagnostics must never break the page */ }
   }
 
-  function requestSpots() {
+  // Reloading, updating or disabling the extension orphans any content script already
+  // injected into an open tab: chrome.runtime is severed and sendMessage throws
+  // "Extension context invalidated". chrome.runtime.id going undefined is the signal.
+  function contextAlive() {
+    try { return !!chrome.runtime?.id; } catch { return false; }
+  }
+
+  // Stop cleanly rather than tick forever against a dead worker.
+  //
+  // Injected nodes are removed, not left in place: an orphaned script cannot update
+  // them, and rows keep changing identity underneath, so within seconds every
+  // annotation would describe a different spot than the row it sits on. Showing
+  // nothing is the honest failure (FR-1.5).
+  function shutdown(why) {
+    if (dead) return;
+    dead = true;
+    for (const t of timers) clearInterval(t);
+    timers.length = 0;
+    observer?.disconnect();
+    try {
+      for (const n of document.querySelectorAll('.' + MARKER + ', td.phh-cell')) n.remove();
+      delete document.documentElement.dataset.phhStats;
+    } catch { /* the page may be tearing down too */ }
+    console.info(`[PHH] stopped: ${why}. Reload the page to resume.`);
+  }
+
+  // Wraps sendMessage so an invalidated context shuts us down instead of raising an
+  // unhandled rejection on every tick.
+  function ask(message) {
     return new Promise(resolve => {
-      chrome.runtime.sendMessage({ type: 'spots' }, res => {
-        if (chrome.runtime.lastError) {
-          console.warn('[PHH] worker unreachable:', chrome.runtime.lastError.message);
-          return resolve(null);
-        }
-        if (!res?.ok) {
-          console.warn('[PHH] spot fetch failed:', res?.error);
-          return resolve(null);
-        }
-        resolve(res.spots);
-      });
+      if (dead) return resolve(null);
+      if (!contextAlive()) { shutdown('extension was reloaded'); return resolve(null); }
+      try {
+        chrome.runtime.sendMessage(message, res => {
+          if (chrome.runtime.lastError) {
+            const msg = chrome.runtime.lastError.message || '';
+            if (/context invalidated|Receiving end does not exist/i.test(msg)) shutdown(msg);
+            else console.warn('[PHH] worker unreachable:', msg);
+            return resolve(null);
+          }
+          resolve(res);
+        });
+      } catch (err) {
+        shutdown(String(err.message || err));
+        resolve(null);
+      }
     });
+  }
+
+  async function requestSpots() {
+    const res = await ask({ type: 'spots' });
+    if (!res) return null;
+    if (!res.ok) { console.warn('[PHH] spot fetch failed:', res.error); return null; }
+    return res.spots;
   }
 
   function badgeFor(row) {
@@ -292,8 +336,8 @@
   // Personal data is fetched separately and never blocks rendering: spots appear as
   // soon as the feed arrives, and the needed indicators fill in behind them (DR-2.2).
   function requestHunted() {
-    chrome.runtime.sendMessage({ type: 'hunted' }, res => {
-      if (chrome.runtime.lastError || !res?.ok) return;   // stays unauthenticated
+    ask({ type: 'hunted' }).then(res => {
+      if (!res?.ok) return;   // stays unauthenticated; ask() has already reported why
       const d = res.data;
       if (d.state === 'ok') {
         hunted = { state: 'ok', parks: new Set(d.parks), locations: new Set(Object.keys(d.locations)) };
@@ -323,6 +367,10 @@
   // that first minute therefore killed the extension silently until a full page reload.
   // Now every tick re-checks, forever, so no navigation sequence can strand it.
   function heartbeat() {
+    if (dead) return;
+    // Catches the case where the extension is reloaded while nothing is in flight,
+    // so no message error would otherwise surface it.
+    if (!contextAlive()) { shutdown('extension was reloaded'); return; }
     if (!ensureBound()) return;
     const now = Date.now();
     if (now - lastRefresh >= REFRESH_MS) {
@@ -343,9 +391,9 @@
   requestHunted();
   // Retried periodically: the session may begin, expire, or renew while the page is
   // open, and the worker's own cache means this is cheap.
-  setInterval(requestHunted, 5 * 60_000);
+  timers.push(setInterval(requestHunted, 5 * 60_000));
 
-  setInterval(heartbeat, HEARTBEAT_MS);
+  timers.push(setInterval(heartbeat, HEARTBEAT_MS));
   heartbeat();
 
   self.PHH_STATS = snapshot;
