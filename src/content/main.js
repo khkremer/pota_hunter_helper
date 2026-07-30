@@ -380,9 +380,14 @@
     return null;
   }
 
+  // Returns { token, source } so the worker can report where it actually came from
+  // rather than assuming.
   function localToken() {
-    const token = fromLocalStorage() || fromCookies();
-    if (token || reportedMissing) return token;
+    const ls = fromLocalStorage();
+    if (ls) return { token: ls, source: 'localStorage' };
+    const ck = fromCookies();
+    if (ck) return { token: ck, source: 'cookie' };
+    if (reportedMissing) return { token: null, source: null };
     reportedMissing = true;
     // Names only, never values.
     const names = [];
@@ -392,13 +397,14 @@
         .map(p => p.split('=')[0].trim()).filter(Boolean).map(n => 'cookie:' + n));
     } catch {}
     console.info(`[PHH] no session token found. Visible names: ${JSON.stringify(names)}`);
-    return null;
+    return { token: null, source: null };
   }
 
   function requestHunted() {
     // Sent every time rather than cached here: the site renews the token in place, so
     // reading it fresh is what keeps the session current without a refresh flow.
-    ask({ type: 'hunted', token: localToken() }).then(res => {
+    const { token, source } = localToken();
+    ask({ type: 'hunted', token, source }).then(res => {
       if (!res?.ok) return;   // stays unauthenticated; ask() has already reported why
       const d = res.data;
       if (d.state === 'ok') {

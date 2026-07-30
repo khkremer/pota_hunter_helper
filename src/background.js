@@ -70,8 +70,8 @@ async function getSpots() {
 // The token therefore transits page context, which DR-1.4 preferred to avoid. The
 // cookie is not HttpOnly and any script on the page can already read it, so this
 // exposes nothing new. It is still never persisted here and never logged.
-function readToken(supplied) {
-  return supplied ? { token: supplied, source: 'localStorage' } : { token: null, source: null };
+function readToken(supplied, source) {
+  return supplied ? { token: supplied, source: source || 'page' } : { token: null, source: null };
 }
 
 // --- hunted data (authenticated) ---------------------------------------------
@@ -91,8 +91,8 @@ async function fetchAuthed(url, token) {
   return res.json();
 }
 
-async function refreshHunted(supplied) {
-  const { token, source } = readToken(supplied);
+async function refreshHunted(supplied, suppliedSource) {
+  const { token, source } = readToken(supplied, suppliedSource);
   if (!token) return { state: 'signed-out' };
   if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
   console.info(`[PHH] session token found in ${source}; ${self.PHH_JWT.secondsLeft(token)}s remaining`);
@@ -112,13 +112,13 @@ async function refreshHunted(supplied) {
   };
 }
 
-async function getHunted({ force = false, token = null } = {}) {
+async function getHunted({ force = false, token = null, source = null } = {}) {
   if (!force) {
     const { [HUNTED_KEY]: cached } = await chrome.storage.local.get(HUNTED_KEY);
     if (cached?.state === 'ok' && Date.now() - cached.updated < HUNTED_TTL_MS) return cached;
   }
   if (!huntedInflight) {
-    huntedInflight = refreshHunted(token)
+    huntedInflight = refreshHunted(token, source)
       .then(async result => {
         huntedInflight = null;
         if (result.state === 'ok') await chrome.storage.local.set({ [HUNTED_KEY]: result });
@@ -139,7 +139,7 @@ async function getHunted({ force = false, token = null } = {}) {
 
 const handlers = {
   spots: () => getSpots().then(spots => ({ ok: true, spots })),
-  hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null })
+  hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null, source: msg.source || null })
             .then(data => ({ ok: true, data }))
 };
 
