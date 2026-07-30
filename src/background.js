@@ -56,9 +56,36 @@ async function getSpots() {
 // Cognito endpoint, and means the refresh token is never touched at all. If the token
 // is dead we simply do not fetch, and try again later.
 async function readToken() {
-  const cookies = await chrome.cookies.getAll({ url: 'https://pota.app' });
+  if (!chrome.cookies) {
+    const e = new Error('the "cookies" permission is not granted');
+    e.permission = true;
+    throw e;
+  }
+
+  // Try the URL form first, then fall back to the domain form. They are not
+  // equivalent: the URL form returns only cookies that would be *sent* to that exact
+  // URL, so it misses anything scoped to a subdomain or a narrower path.
+  let cookies = await chrome.cookies.getAll({ url: 'https://pota.app' });
+  let via = 'url';
+  if (!cookies.some(c => ID_TOKEN_COOKIE.test(c.name))) {
+    const byDomain = await chrome.cookies.getAll({ domain: 'pota.app' });
+    if (byDomain.length > cookies.length) { cookies = byDomain; via = 'domain'; }
+  }
+
   const c = cookies.find(x => ID_TOKEN_COOKIE.test(x.name));
-  return c?.value || null;
+  if (!c) {
+    // Names only - never values. Enough to tell "signed out" from "we are looking in
+    // the wrong place", which are very different problems.
+    const cognito = cookies.filter(x => /cognito/i.test(x.name)).map(x => x.name);
+    console.info(
+      `[PHH] no ID token found via ${via}. ${cookies.length} cookies visible` +
+      (cognito.length ? `; Cognito-like names: ${JSON.stringify(cognito)}`
+                      : '; none look like Cognito') +
+      `. All names: ${JSON.stringify(cookies.map(x => x.name))}`
+    );
+    return null;
+  }
+  return c.value || null;
 }
 
 // --- hunted data (authenticated) ---------------------------------------------
@@ -112,9 +139,10 @@ async function getHunted({ force = false } = {}) {
       })
       .catch(err => {
         huntedInflight = null;
-        // An expired session and an API failure need different things from the user,
-        // so they must not collapse into one message (NFR-3.2).
-        return { state: err.auth ? 'expired' : 'error', error: String(err.message || err) };
+        // Each of these needs something different from the user, so they must not
+        // collapse into one message (NFR-3.2).
+        const state = err.permission ? 'no-permission' : err.auth ? 'expired' : 'error';
+        return { state, error: String(err.message || err) };
       });
   }
   return huntedInflight;
