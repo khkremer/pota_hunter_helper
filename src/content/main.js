@@ -335,43 +335,63 @@
 
   // Personal data is fetched separately and never blocks rendering: spots appear as
   // soon as the feed arrives, and the needed indicators fill in behind them (DR-2.2).
-  // The session token may live in localStorage rather than in a cookie.
+  // Finding the session token.
   //
-  // amazon-cognito-identity-js uses exactly this key shape, and localStorage is its
-  // default store; a cookie-backed variant is opt-in. The service worker cannot read
-  // page localStorage at all, so if that is where the token is, only a content script
-  // can reach it.
+  // It is a COOKIE - the site keeps only "cookie:accepted" in localStorage - but
+  // chrome.cookies.getAll() cannot see it. Verified: chrome.permissions.getAll()
+  // confirmed the "cookies" permission and both host origins were granted, and
+  // getAll({}) still returned an empty array, while document.cookie in the same page
+  // listed the Cognito keys and POTA_SETTINGS. Partitioned cookies are the likely
+  // cause; that API skips them unless a partitionKey is supplied.
   //
-  // Passing it to the worker means the token briefly transits page context, which
-  // DR-1.4 preferred to avoid - but if it is sitting in localStorage then page context
-  // already has it, so nothing is actually exposed that was not exposed already.
+  // So it is read here, from the page, where it is plainly visible. localStorage is
+  // still checked first because the site could move it there - the key shape is
+  // amazon-cognito-identity-js's localStorage convention, and a cookie-backed store
+  // is the opt-in variant, so today's arrangement is the less usual one.
+  //
+  // The token therefore transits page context, which DR-1.4 preferred to avoid. Since
+  // the cookie is not HttpOnly and any script on the page can already read it, this
+  // exposes nothing that was not exposed already.
   const ID_TOKEN_KEY = /^CognitoIdentityServiceProvider\.[^.]+\.[^.]+\.idToken$/;
 
-  let reportedStorage = false;
+  let reportedMissing = false;
+
+  function fromLocalStorage() {
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (ID_TOKEN_KEY.test(k)) return localStorage.getItem(k) || null;
+      }
+    } catch { /* storage can be blocked outright */ }
+    return null;
+  }
+
+  function fromCookies() {
+    try {
+      for (const part of document.cookie.split(';')) {
+        const eq = part.indexOf('=');
+        if (eq < 0) continue;
+        if (!ID_TOKEN_KEY.test(part.slice(0, eq).trim())) continue;
+        const raw = part.slice(eq + 1).trim();
+        // Cookie values are usually percent-encoded; a JWT survives either way, so
+        // fall back to the raw value rather than losing the token to a decode error.
+        try { return decodeURIComponent(raw) || null; } catch { return raw || null; }
+      }
+    } catch { /* document.cookie can throw in restricted contexts */ }
+    return null;
+  }
 
   function localToken() {
-    let keys;
+    const token = fromLocalStorage() || fromCookies();
+    if (token || reportedMissing) return token;
+    reportedMissing = true;
+    // Names only, never values.
+    const names = [];
+    try { names.push(...Object.keys(localStorage).map(k => 'ls:' + k)); } catch {}
     try {
-      keys = Object.keys(localStorage);
-    } catch (err) {
-      if (!reportedStorage) { reportedStorage = true; console.warn('[PHH] localStorage unreadable:', err.message); }
-      return null;
-    }
-    for (const k of keys) {
-      if (ID_TOKEN_KEY.test(k)) return localStorage.getItem(k) || null;
-    }
-    // Names only, never values. Distinguishes "content script sees nothing" from
-    // "sees the store but the key is shaped differently" - two very different faults,
-    // and reported once rather than every five minutes.
-    if (!reportedStorage) {
-      reportedStorage = true;
-      const cognito = keys.filter(k => /cognito/i.test(k));
-      console.info(
-        `[PHH] no ID token key in localStorage. ${keys.length} keys visible` +
-        (cognito.length ? `; Cognito-like: ${JSON.stringify(cognito)}` : '; none look like Cognito') +
-        `. All keys: ${JSON.stringify(keys)}`
-      );
-    }
+      names.push(...document.cookie.split(';')
+        .map(p => p.split('=')[0].trim()).filter(Boolean).map(n => 'cookie:' + n));
+    } catch {}
+    console.info(`[PHH] no session token found. Visible names: ${JSON.stringify(names)}`);
     return null;
   }
 

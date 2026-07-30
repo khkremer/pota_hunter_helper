@@ -55,18 +55,21 @@ async function getSpots() {
 // permission for the Cognito endpoint, and means the refresh token is never touched at
 // all. If the token is dead we simply do not fetch, and try again later.
 //
-// The token is supplied by the content script, which reads it from page localStorage.
+// The token is supplied by the content script, which reads it from the page.
 //
-// The cookie store was tried first and abandoned on evidence: with the "cookies"
-// permission and both host permissions granted, chrome.cookies.getAll({}) returned an
-// empty array. pota.app sets no cookies at all - the session, and POTA_SETTINGS with
-// it, live entirely in localStorage. (POTA_SETTINGS *was* a cookie in 2022, which is
-// what led the earlier investigation astray.)
+// It is a cookie, but the chrome.cookies API cannot see it here. Verified:
+// chrome.permissions.getAll() confirmed the "cookies" permission and both host origins
+// were granted, and getAll({}) still returned an empty array - while document.cookie in
+// the same page listed the Cognito keys plainly. Partitioned cookies are the likely
+// cause, since that API skips them without a partitionKey.
 //
-// A service worker cannot read page localStorage, so a content script is the only
-// route. That means the token transits page context, which DR-1.4 preferred to avoid -
-// but it is already sitting in page-readable storage, so nothing is exposed that was
-// not exposed already. It is still never persisted here and never logged.
+// Hence no "cookies" permission is requested: it would grant read access to every
+// cookie on these origins and return nothing usable (NFR-1.2). The content script
+// reads document.cookie instead, which needs no permission beyond running there.
+//
+// The token therefore transits page context, which DR-1.4 preferred to avoid. The
+// cookie is not HttpOnly and any script on the page can already read it, so this
+// exposes nothing new. It is still never persisted here and never logged.
 function readToken(supplied) {
   return supplied ? { token: supplied, source: 'localStorage' } : { token: null, source: null };
 }
