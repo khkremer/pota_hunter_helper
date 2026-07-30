@@ -49,11 +49,18 @@ async function getSpots() {
 
 // Read fresh on every use, never held anywhere.
 //
-// No refresh flow is implemented, deliberately: the site maintains its own session and
-// writes the renewed token back to wherever it keeps it, so re-reading picks up the
-// fresh one for free. That avoids implementing Cognito InitiateAuth, avoids a host
-// permission for the Cognito endpoint, and means the refresh token is never touched at
-// all. If the token is dead we simply do not fetch, and try again later.
+// No refresh flow is implemented, and this is now verified rather than assumed: the
+// token was observed renewing itself the moment its countdown reached zero. The site
+// must do this - its own API calls would fail otherwise - and it writes the new token
+// back to the same cookie, so re-reading picks it up for free. That avoids implementing
+// Cognito InitiateAuth, avoids a host permission for the Cognito endpoint, and means the
+// refresh token is never touched at all.
+//
+// Renewal is lazy, at expiry rather than ahead of it, so there is a brief window where
+// the cookie holds a dead token. It is handled by not caching failures: only a
+// successful result is stored, so the retry a few minutes later succeeds once the site
+// has polled. With a twelve-hour cache the extension needs a live token about twice a
+// day, making that window very unlikely to be hit at all.
 //
 // The token is supplied by the content script, which reads it from the page.
 //
