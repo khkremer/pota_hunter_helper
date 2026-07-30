@@ -2,14 +2,28 @@
    alone (FR-2.7), so each chip carries a distinct weight, border or style as well
    as a hue, and every one has an explanatory tooltip. */
 
+/* Our own table cell. Every cell the site renders is no-wrap, and the park cell is
+   additionally fixed-width with an ellipsis, so there is no existing column with room
+   to spare. width:1% makes an auto-layout table give this column exactly the width its
+   content needs and no more. */
+td.phh-cell {
+  width: 1%;
+  white-space: nowrap;
+  padding: 0 6px;
+  vertical-align: middle;
+}
+
 .phh-badge {
   display: inline-flex;
   flex-wrap: wrap;
   gap: 4px;
   align-items: center;
-  margin-left: 6px;
   vertical-align: middle;
 }
+
+/* In a card the badge follows the park link inline and needs separating; in its own
+   table cell it does not. */
+.v-card .phh-badge { margin-left: 6px; }
 
 .phh-chip {
   display: inline-block;

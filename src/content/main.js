@@ -72,8 +72,9 @@
     if (!el) {
       el = document.createElement('span');
       el.className = MARKER;
-      const link = row.querySelector('a[href*="#/park/"]');
-      (link?.parentElement || row).appendChild(el);
+      // The adapter decides where annotations can live - the two layouts differ, and
+      // the table has no spare room in any existing cell.
+      bound.adapter.mount(row).appendChild(el);
     }
     return el;
   }

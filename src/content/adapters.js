@@ -51,6 +51,25 @@
       if (!activator) return null;
 
       return { activator: activator.toUpperCase(), reference };
+    },
+
+    // Annotations get a cell of their own, appended to the row.
+    //
+    // They must not go in the park cell: it carries width20 + ellipsis + no-wrap, so
+    // anything added overflows a clipped fixed-width box and lands on top of the park
+    // name. Every other cell is no-wrap too, so there is nowhere to borrow space from -
+    // a new cell is the only way to actually widen the table.
+    //
+    // Appending keeps the park cell's index stable, so extract() is unaffected by our
+    // own insertion.
+    mount(row) {
+      let cell = row.querySelector('td.phh-cell');
+      if (!cell) {
+        cell = document.createElement('td');
+        cell.className = 'phh-cell';
+        row.appendChild(cell);
+      }
+      return cell;
     }
   };
 
@@ -84,6 +103,13 @@
       if (!activator) return null;
 
       return { activator: activator.toUpperCase(), reference };
+    },
+
+    // Cards are not width-constrained the way table cells are, so annotations sit
+    // beside the park link and wrap naturally.
+    mount(card) {
+      const link = card.querySelector(PARK_LINK);
+      return link?.parentElement || card;
     }
   };
 

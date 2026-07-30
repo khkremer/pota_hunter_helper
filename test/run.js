@@ -123,6 +123,39 @@ section('adapter: card layout (captured markup)');
   }
 }
 
+section('adapter: where annotations are mounted');
+{
+  install(fixture('table.html'));
+  load('../src/content/adapters.js');
+  const found = self.PHH_ADAPTERS.detect();
+  const row = found.adapter.findRows(found.container).find(r => found.adapter.extract(r));
+  const before = row.cells.length;
+
+  const cell = found.adapter.mount(row);
+  check('table: mounts into a cell of its own', cell.tag, 'td');
+  check('table: not the park cell (width20 + ellipsis clips it)',
+    /ellipsis/.test(cell.getAttribute('class') || ''), false);
+  check('table: adds one column', row.cells.length, before + 1);
+
+  // Called on every annotation pass - a fresh cell each time would leak columns
+  // until the row is unreadable.
+  found.adapter.mount(row); found.adapter.mount(row);
+  check('table: mount is idempotent', row.cells.length, before + 1);
+
+  // Our own cell is appended, so it must not disturb the park-cell index that
+  // extract() relies on.
+  check('table: extraction still correct after mounting',
+    found.adapter.extract(row), { activator: 'F4NBH/P', reference: 'FR-6058' });
+}
+{
+  install(fixture('cards.html'));
+  load('../src/content/adapters.js');
+  const found = self.PHH_ADAPTERS.detect();
+  const card = found.adapter.findRows(found.container).find(c => found.adapter.extract(c));
+  const mount = found.adapter.mount(card);
+  check('card: mounts beside the park link', !!mount.querySelector('a[href*="#/park/"]'), true);
+}
+
 // Captured markup is uniformly uppercase, so it cannot exercise the normalisation
 // that keeps DOM values comparable with feed records. Synthetic input for that,
 // deliberately not mixed into the real-markup fixtures.

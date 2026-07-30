@@ -21,6 +21,16 @@ class Node {
   }
   get isElement() { return this.tag !== '#text'; }
   getAttribute(name) { return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null; }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+
+  get className() { return this.attrs.class || ''; }
+  set className(v) { this.attrs.class = String(v); }
+
+  appendChild(child) {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
 
   *walk() { yield this; for (const c of this.children) yield* c.walk(); }
   get descendants() { const out = []; for (const n of this.walk()) if (n !== this) out.push(n); return out; }
@@ -148,6 +158,7 @@ function install(html) {
   const document = {
     querySelector: sel => doc.querySelector(sel),
     querySelectorAll: sel => doc.querySelectorAll(sel),
+    createElement: tag => new Node(String(tag).toLowerCase()),
     documentElement
   };
   globalThis.document = document;
