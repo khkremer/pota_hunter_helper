@@ -37,6 +37,23 @@ td.phh-cell {
   opacity: .85;
 }
 
+/* The needed indicators are the reason to scan the list at all, so they are the
+   loudest thing on the row - filled rather than outlined, which reads as different
+   from every other chip without depending on colour. */
+.phh-need {
+  font-weight: 700;
+  letter-spacing: .02em;
+  border-color: transparent;
+  background: #1b5e20;
+  color: #fff;
+  opacity: 1;
+}
+.phh-need-loc { background: #4a148c; }
+@media (prefers-color-scheme: dark) {
+  .phh-need { background: #a5d6a7; color: #05320a; }
+  .phh-need-loc { background: #d8b6f5; color: #2b0a45; }
+}
+
 /* Band is the most-scanned value, so it is the most solid thing on the row. */
 .phh-band { font-weight: 700; border-width: 2px; }
 

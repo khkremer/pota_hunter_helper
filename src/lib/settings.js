@@ -10,6 +10,10 @@
   'use strict';
 
   const DEFAULTS = {
+    // Need your pota.app session. Silently inert when signed out.
+    showNeededPark: true,       // a park absent from your hunter log
+    showNeededLocation: true,   // a region you have never hunted
+
     // Derived from the spot feed - no authentication needed for any of these.
     showBand: true,             // band derived from frequency
     showLifetime: true,         // minutes before the activation drops off

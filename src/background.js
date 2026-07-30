@@ -1,16 +1,32 @@
-// Service worker: owns all network access.
+// Service worker: owns all network access and the only handling of the session token.
 //
 // Requests issued here with matching host_permissions are not subject to page CORS,
 // which is why the feed is fetched from the worker rather than the content script.
-// It also means responses are readable - the constraint that shaped DR-4.2.
+// It also keeps the token out of page context entirely (DR-1.4): the token is read from
+// the cookie store, used, and never stored, messaged, or logged.
+
+importScripts('lib/jwt.js', 'lib/hunted.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
+const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
+const HUNTED_LOCATIONS_URL = 'https://api.pota.app/user/award/progress/hunter/allrefs';
 
-// The site itself polls on this sort of cadence; going faster would gain nothing
-// and cost the API (DR-3.5). Best-effort only: MV3 may evict the worker at any time.
-const CACHE_MS = 20_000;
+// The site polls at roughly this cadence; going faster would gain nothing and cost the
+// API (DR-3.5). Best-effort only - MV3 may evict the worker at any time.
+const SPOTS_CACHE_MS = 20_000;
 
-let cache = { at: 0, spots: null, inflight: null };
+// Personal award data changes slowly and is expensive to fetch, so half a day is ample
+// (DR-3.1). Held in storage rather than memory because the worker gets evicted.
+const HUNTED_TTL_MS = 12 * 60 * 60 * 1000;
+const HUNTED_KEY = 'huntedCache';
+
+// CognitoIdentityServiceProvider.<clientId>.<userSub>.idToken
+const ID_TOKEN_COOKIE = /^CognitoIdentityServiceProvider\.[^.]+\.[^.]+\.idToken$/;
+
+let spotCache = { at: 0, spots: null, inflight: null };
+let huntedInflight = null;
+
+// --- spots (public, no token needed) -----------------------------------------
 
 async function fetchSpots() {
   const res = await fetch(SPOTS_URL, { headers: { accept: 'application/json' } });
@@ -21,28 +37,102 @@ async function fetchSpots() {
 }
 
 async function getSpots() {
-  const now = Date.now();
-  if (cache.spots && now - cache.at < CACHE_MS) return cache.spots;
-  // Collapse concurrent callers onto one request.
-  if (!cache.inflight) {
-    cache.inflight = fetchSpots()
-      .then(spots => {
-        cache = { at: Date.now(), spots, inflight: null };
-        return spots;
-      })
-      .catch(err => {
-        cache.inflight = null;
-        throw err;
-      });
+  if (spotCache.spots && Date.now() - spotCache.at < SPOTS_CACHE_MS) return spotCache.spots;
+  if (!spotCache.inflight) {
+    spotCache.inflight = fetchSpots()
+      .then(spots => { spotCache = { at: Date.now(), spots, inflight: null }; return spots; })
+      .catch(err => { spotCache.inflight = null; throw err; });
   }
-  return cache.inflight;
+  return spotCache.inflight;
 }
 
+// --- session token -----------------------------------------------------------
+
+// Read fresh on every use, never held anywhere.
+//
+// No refresh flow is implemented, deliberately: the site maintains its own session and
+// writes the renewed token back to this cookie, so re-reading picks it up for free.
+// That avoids implementing Cognito InitiateAuth, avoids a host permission for the
+// Cognito endpoint, and means the refresh token is never touched at all. If the token
+// is dead we simply do not fetch, and try again later.
+async function readToken() {
+  const cookies = await chrome.cookies.getAll({ url: 'https://pota.app' });
+  const c = cookies.find(x => ID_TOKEN_COOKIE.test(x.name));
+  return c?.value || null;
+}
+
+// --- hunted data (authenticated) ---------------------------------------------
+
+async function fetchAuthed(url, token) {
+  const res = await fetch(url, { headers: { authorization: token, accept: 'application/json' } });
+  // A 403 from this API is ambiguous: the gateway returns it both for an unauthorised
+  // request and for a route that does not exist. Only the body distinguishes them.
+  if (res.status === 401 || res.status === 403) {
+    const body = await res.text().catch(() => '');
+    const err = new Error(/Missing Authentication Token/i.test(body)
+      ? `no such route: ${url}` : 'not authorised');
+    err.auth = true;
+    throw err;
+  }
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return res.json();
+}
+
+async function refreshHunted() {
+  const token = await readToken();
+  if (!token) return { state: 'signed-out' };
+  if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
+
+  const [parks, locations] = await Promise.all([
+    fetchAuthed(HUNTED_PARKS_URL, token),
+    fetchAuthed(HUNTED_LOCATIONS_URL, token)
+  ]);
+
+  // Project before storing: the park response is ~1 MB of records, to answer what is
+  // really a set-membership question needing only the reference (DR-3.2a).
+  return {
+    state: 'ok',
+    updated: Date.now(),
+    parks: self.PHH_HUNTED.projectParks(parks),
+    locations: self.PHH_HUNTED.projectLocations(locations)
+  };
+}
+
+async function getHunted({ force = false } = {}) {
+  if (!force) {
+    const { [HUNTED_KEY]: cached } = await chrome.storage.local.get(HUNTED_KEY);
+    if (cached?.state === 'ok' && Date.now() - cached.updated < HUNTED_TTL_MS) return cached;
+  }
+  if (!huntedInflight) {
+    huntedInflight = refreshHunted()
+      .then(async result => {
+        huntedInflight = null;
+        if (result.state === 'ok') await chrome.storage.local.set({ [HUNTED_KEY]: result });
+        return result;
+      })
+      .catch(err => {
+        huntedInflight = null;
+        // An expired session and an API failure need different things from the user,
+        // so they must not collapse into one message (NFR-3.2).
+        return { state: err.auth ? 'expired' : 'error', error: String(err.message || err) };
+      });
+  }
+  return huntedInflight;
+}
+
+// --- messaging ---------------------------------------------------------------
+
+const handlers = {
+  spots: () => getSpots().then(spots => ({ ok: true, spots })),
+  hunted: msg => getHunted({ force: !!msg.force }).then(data => ({ ok: true, data }))
+};
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type !== 'spots') return false;
-  getSpots()
-    .then(spots => sendResponse({ ok: true, spots }))
+  const handler = handlers[msg?.type];
+  if (!handler) return false;
+  handler(msg)
+    .then(sendResponse)
     // Failures are reported, never swallowed (NFR-3.1).
-    .catch(err => sendResponse({ ok: false, error: String(err) }));
+    .catch(err => sendResponse({ ok: false, error: String(err.message || err) }));
   return true; // keep the message channel open for the async reply
 });

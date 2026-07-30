@@ -1,16 +1,15 @@
 {
   "manifest_version": 3,
   "name": "Pota Hunter Helper",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Annotates the POTA.app spot list with information hunters need at a glance.",
-  "permissions": ["storage"],
+  "permissions": ["storage", "cookies"],
   "host_permissions": [
     "https://pota.app/*",
     "https://api.pota.app/*"
   ],
   "background": {
-    "service_worker": "src/background.js",
-    "type": "module"
+    "service_worker": "src/background.js"
   },
   "options_ui": {
     "page": "src/options.html",
@@ -23,6 +22,7 @@
         "src/lib/settings.js",
         "src/lib/bands.js",
         "src/lib/spotinfo.js",
+        "src/lib/hunted.js",
         "src/content/adapters.js",
         "src/content/main.js"
       ],

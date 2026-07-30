@@ -23,9 +23,15 @@
   let lastSpots = [];
   let lastRefresh = 0;
   let settings = self.PHH_SETTINGS.DEFAULTS;
-  // Bumped whenever settings change, so already-annotated rows are re-rendered
-  // rather than skipped by the identity check.
+  // Bumped whenever settings or hunted data change, so already-annotated rows are
+  // re-rendered rather than skipped by the identity check.
   let settingsGen = 0;
+
+  // Personal "have I worked this" data. Null until it arrives, and it may never
+  // arrive - the user need not be signed in. Every indicator that depends on it is
+  // suppressed while it is null: claiming every park is needed would be worse than
+  // claiming nothing (DR-2.1).
+  let hunted = null;             // { state, parks:Set, locations:Map }
 
   // Instrumentation for the soak test: if matching is ever wrong, these move.
   // NOTE: these are cumulative row-visits across all passes, not current state.
@@ -107,6 +113,25 @@
   function annotate(row, spot) {
     const el = badgeFor(row);
     el.textContent = '';
+
+    // "Have I worked this?" indicators. Rendered first - they are the reason a hunter
+    // scans the list at all - and only when the personal data is actually loaded.
+    if (hunted?.state === 'ok') {
+      if (settings.showNeededPark && PHH_HUNTED.isNeededPark(spot.reference, hunted.parks)) {
+        el.append(chip('phh-need phh-need-park', 'NEW PARK',
+          `${spot.reference} is not in your hunter log`));
+      }
+      if (settings.showNeededLocation) {
+        // A park may span several regions; it is worth chasing if ANY of them is one
+        // you have never hunted. Matching the whole comma-joined string would flag
+        // every multi-region park forever (FR-2.2).
+        const fresh = PHH_HUNTED.newRegions(spot.locationDesc, hunted.locations);
+        if (fresh.length) {
+          el.append(chip('phh-need phh-need-loc', 'NEW ' + fresh.join(' '),
+            `You have never hunted a park in ${fresh.join(', ')}`));
+        }
+      }
+    }
 
     const band = PHH_BANDS.bandFor(spot.frequency);
     const mins = PHH_SPOTINFO.minutesLeft(spot);
@@ -264,6 +289,29 @@
     if (spots) { lastSpots = spots; schedule(); }
   }
 
+  // Personal data is fetched separately and never blocks rendering: spots appear as
+  // soon as the feed arrives, and the needed indicators fill in behind them (DR-2.2).
+  function requestHunted() {
+    chrome.runtime.sendMessage({ type: 'hunted' }, res => {
+      if (chrome.runtime.lastError || !res?.ok) return;   // stays unauthenticated
+      const d = res.data;
+      if (d.state === 'ok') {
+        hunted = { state: 'ok', parks: new Set(d.parks), locations: new Set(Object.keys(d.locations)) };
+      } else {
+        hunted = { state: d.state };
+        // Distinguishable causes, so the console says what would actually fix it.
+        const why = {
+          'signed-out': 'not signed in to pota.app - needed-park indicators are off',
+          expired: 'pota.app session expired - reload the page to renew it',
+          error: `could not load your hunter data: ${d.error || ''}`
+        }[d.state];
+        if (why) console.info(`[PHH] ${why}`);
+      }
+      settingsGen++;
+      schedule();
+    });
+  }
+
   // A single self-healing loop.
   //
   // The previous version bound once, stopped retrying after 60 s, and on a hash change
@@ -287,6 +335,11 @@
   // Preferences take effect on any open spot list without a reload (FR-9.1).
   self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; schedule(); });
   self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; schedule(); });
+
+  requestHunted();
+  // Retried periodically: the session may begin, expire, or renew while the page is
+  // open, and the worker's own cache means this is cheap.
+  setInterval(requestHunted, 5 * 60_000);
 
   setInterval(heartbeat, HEARTBEAT_MS);
   heartbeat();

@@ -4,8 +4,8 @@ A Chrome extension that annotates the [POTA.app](https://pota.app) spot list wit
 information a hunter needs at a glance — which parks, locations and bands are still
 needed, and which contacts would not count.
 
-**Status: stage 2.** Annotates each spot with information derived from the public feed.
-No sign-in, no logging, no rig control yet — and nothing here needs a POTA account.
+**Status: stage 3.** Annotates each spot with what a hunter needs to decide whether to
+chase it. No logging or rig control yet.
 
 ## What it shows
 
@@ -13,6 +13,8 @@ Each spot gains a row of chips, every one individually switchable in the options
 
 | Chip | Meaning |
 |---|---|
+| `NEW PARK` | Not in your hunter log. Needs your pota.app sign-in; simply absent when signed out. |
+| `NEW US-AZ` | A state, province or region you have never hunted. A park spanning several regions is flagged if **any** of them is new to you. |
 | `20M` | Band, derived from the spotted frequency. The feed carries no band field. |
 | `?` | The frequency falls in **no** amateur allocation — almost always MHz typed where kHz was expected. Flagged rather than guessed at. |
 | `12m` | Minutes before the activation drops off. It vanishes 30 minutes after its last spot; underlined when under five. |
@@ -22,6 +24,23 @@ Each spot gains a row of chips, every one individually switchable in the options
 | `QRZ` | Lookup links for the activator. RBN and PSK Reporter are available too, off by default. |
 
 Preferences apply to any open spot list immediately, without reloading.
+
+## Sign-in
+
+There is nothing to enter. The extension reads the session cookie pota.app already sets
+when you sign in, uses it to fetch your hunted-parks and hunted-regions data, and never
+stores, transmits or logs the token — it is read from the cookie store in the service
+worker and never enters page context.
+
+No token refresh is implemented, deliberately: the site maintains its own session and
+writes the renewed token back to that cookie, so re-reading it picks up the fresh one.
+When there is no usable session the personal indicators are simply absent — everything
+else keeps working, because the spot, park and region data it draws on is public.
+
+Your hunted data is cached for twelve hours, and **projected before storing**: the parks
+response alone is about 1 MB of records to answer what is really a set-membership
+question, so only the references are kept. Measured on a 5,783-park log, 0.99 MB becomes
+58 KB.
 
 This is an independent implementation. It is not derived from, affiliated with, or a
 continuation of any earlier POTA browser extension.
@@ -133,7 +152,7 @@ from page CORS and responses can actually be read.
    filtering and per-spot dismiss/highlight still to come (the latter needs state that
    expires with the activation, or a dismissal will silently suppress the same park's
    *next* activation weeks later)
-3. Authentication, then needed-park and needed-location indicators
+3. ~~Authentication, needed-park and needed-region indicators~~ — done
 4. Logging via a local proxy
 5. Rig control
 6. Award progress panel, exports, remaining indicators

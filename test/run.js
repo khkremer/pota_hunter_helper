@@ -74,6 +74,59 @@ check("activator's own wins",
 check('RBN boilerplate suppressed',
   SI.bestComment({ activatorLastComments: '', comments: 'RBN 23 dB 22 WPM via W8WWV-#', source: 'RBN' }), null);
 
+// ---------------------------------------------------------------- hunted
+load('../src/lib/hunted.js');
+const HU = self.PHH_HUNTED;
+
+section('hunted: a spot may name several regions');
+// Parks spanning state lines - long trails and large reserves. Matching the whole
+// comma-joined string never hits the vocabulary, so such a park would be flagged as
+// a new region on every appearance. Live, that was 4 false positives out of 11 flags.
+check('single', HU.regionsOf('US-TN'), ['US-TN']);
+check('multi', HU.regionsOf('US-AL,US-MS,US-TN'), ['US-AL', 'US-MS', 'US-TN']);
+check('spaced and lowercase', HU.regionsOf(' us-al , us-tn '), ['US-AL', 'US-TN']);
+check('empty', HU.regionsOf(''), []);
+check('null', HU.regionsOf(null), []);
+
+section('hunted: which regions are new');
+{
+  const locs = new Set(['US-AL', 'US-MS', 'US-TN', 'US-NY']);
+  check('multi-region park, all hunted -> not flagged', HU.newRegions('US-AL,US-MS,US-TN', locs), []);
+  check('multi-region park, one new', HU.newRegions('US-AL,US-XX', locs), ['US-XX']);
+  check('single region, new', HU.newRegions('FR-IDF', locs), ['FR-IDF']);
+  check('single region, hunted', HU.newRegions('US-NY', locs), []);
+}
+
+section('hunted: needed park');
+{
+  const parks = new Set(['US-0143', 'CA-6601']);
+  check('worked', HU.isNeededPark('US-0143', parks), false);
+  check('worked, lowercase input', HU.isNeededPark('us-0143', parks), false);
+  check('not worked', HU.isNeededPark('US-9999', parks), true);
+}
+
+section('hunted: projections keep only what indicators read');
+check('parks -> references, deduplicated',
+  HU.projectParks([{ reference: 'us-1', qsos: 3, park: 'x' }, { reference: 'US-2' }, { reference: 'US-1' }]),
+  ['US-1', 'US-2']);
+check('locations -> code:remaining',
+  HU.projectLocations([{ locationDesc: 'us-ny', toGo: 5 }, { locationDesc: 'US-RI', toGo: 0 }]),
+  { 'US-NY': 5, 'US-RI': 0 });
+
+// ---------------------------------------------------------------- jwt
+load('../src/lib/jwt.js');
+const JW = self.PHH_JWT;
+const mkToken = exp => 'hdr.' + Buffer.from(JSON.stringify({ exp })).toString('base64url') + '.sig';
+const now = () => Math.floor(Date.now() / 1000);
+
+section('jwt: expiry, so a dead token is not spent on a doomed request');
+check('valid for an hour', JW.isExpired(mkToken(now() + 3600)), false);
+check('already expired', JW.isExpired(mkToken(now() - 10)), true);
+check('inside the skew window counts as dead', JW.isExpired(mkToken(now() + 5)), true);
+check('base64url payload decodes', JW.decodePayload(mkToken(123)), { exp: 123 });
+check('malformed token', JW.isExpired('not-a-jwt'), true);
+check('null token', JW.isExpired(null), true);
+
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 
