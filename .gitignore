@@ -2,8 +2,13 @@
 pota-capture/
 *.har
 
-# Local scratch
+# Local scratch - captured markup, editor swap files
+tmp/
 *.local.json
+*.swp
+*.swo
+.*.sw?
+*.outerHTML.txt
 
 node_modules/
 npm-debug.log*

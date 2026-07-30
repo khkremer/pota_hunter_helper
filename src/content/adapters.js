@@ -22,6 +22,12 @@
     return m ? m[1].toUpperCase() : null;
   }
 
+  // A spot card is a .v-card containing a park link. The filter matters: the page
+  // carries other .v-card elements (dialogs and menus), and picking those up would
+  // produce rows that can never match a feed record.
+  const spotCards = root =>
+    Array.from(root.querySelectorAll('.v-card')).filter(c => c.querySelector(PARK_LINK));
+
   // Tabular layout: <tr> with cells [time, activator, freq, park, location, spotter, ...]
   //
   // The activator cell is located RELATIVE to the park-link cell rather than by
@@ -52,12 +58,21 @@
   const cardAdapter = {
     name: 'card',
     findContainer: () => {
-      const card = document.querySelector('.v-card__title ' + PARK_LINK)
-        || document.querySelector(PARK_LINK);
-      const card2 = card && card.closest('.v-card');
-      return card2 ? card2.parentElement.parentElement : null;
+      // Locate the spot cards themselves, then climb to their lowest common
+      // ancestor. Deriving the container from a fixed nesting depth was wrong:
+      // the park link lives in the card body, not the title, and the grid depth
+      // is not something to assume from a single markup sample.
+      const cards = spotCards(document);
+      if (!cards.length) return null;
+
+      let node = cards[0].parentElement;
+      while (node && node !== document.documentElement
+             && !cards.every(c => node.contains(c))) {
+        node = node.parentElement;
+      }
+      return node || null;
     },
-    findRows: c => Array.from(c.querySelectorAll('.v-card')),
+    findRows: c => spotCards(c),
     extract(card) {
       const link = card.querySelector(PARK_LINK);
       if (!link) return null;
