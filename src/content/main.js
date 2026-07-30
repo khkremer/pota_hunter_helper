@@ -25,7 +25,7 @@
 
   // Instrumentation for the soak test: if matching is ever wrong, these move.
   // NOTE: these are cumulative row-visits across all passes, not current state.
-  const stats = { passes: 0, annotated: 0, skipped: 0, unmatched: 0, mismatched: 0 };
+  const stats = { passes: 0, deferred: 0, annotated: 0, skipped: 0, unmatched: 0, mismatched: 0 };
 
   const key = (activator, reference) => `${activator}|${reference}`;
 
@@ -119,6 +119,14 @@
 
   function pass() {
     if (!ensureBound()) return;
+
+    // Nothing to match against yet. The observer fires as soon as the list renders,
+    // which on a fresh page load is before the first feed fetch resolves - so without
+    // this guard every row is counted unmatched for the first few passes, wasting the
+    // work and making a short run look badly broken (~45% unmatched over 11 passes)
+    // when it is only startup ordering.
+    if (!lastSpots.length) { stats.deferred++; return; }
+
     const { adapter, container } = bound;
 
     const index = new Map();
