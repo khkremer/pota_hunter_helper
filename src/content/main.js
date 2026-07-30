@@ -449,6 +449,15 @@
     heartbeat();                   // rebind at once if possible, else on the next tick
   });
 
+  // The worker asks for the token when a request originates somewhere with no access
+  // to the page - the options page pressing Refresh, for instance.
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type !== 'getToken') return false;
+    if (dead) { sendResponse({ token: null, source: null }); return true; }
+    sendResponse(localToken());
+    return true;
+  });
+
   // Preferences take effect on any open spot list without a reload (FR-9.1).
   self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; schedule(); });
   self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; schedule(); });

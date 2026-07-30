@@ -70,8 +70,19 @@ async function getSpots() {
 // The token therefore transits page context, which DR-1.4 preferred to avoid. The
 // cookie is not HttpOnly and any script on the page can already read it, so this
 // exposes nothing new. It is still never persisted here and never logged.
-function readToken(supplied, source) {
-  return supplied ? { token: supplied, source: source || 'page' } : { token: null, source: null };
+async function readToken(supplied, source) {
+  if (supplied) return { token: supplied, source: source || 'page' };
+
+  // Nothing supplied - the request came from somewhere with no access to the page,
+  // such as the options page pressing Refresh. Ask an open pota.app tab instead.
+  try {
+    const tabs = await chrome.tabs.query({ url: 'https://pota.app/*' });
+    for (const tab of tabs) {
+      const res = await chrome.tabs.sendMessage(tab.id, { type: 'getToken' }).catch(() => null);
+      if (res?.token) return { token: res.token, source: res.source || 'page' };
+    }
+  } catch { /* no tabs permission, or no tab is listening */ }
+  return { token: null, source: null };
 }
 
 // --- hunted data (authenticated) ---------------------------------------------
@@ -92,7 +103,7 @@ async function fetchAuthed(url, token) {
 }
 
 async function refreshHunted(supplied, suppliedSource) {
-  const { token, source } = readToken(supplied, suppliedSource);
+  const { token, source } = await readToken(supplied, suppliedSource);
   if (!token) return { state: 'signed-out' };
   if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
   console.info(`[PHH] session token found in ${source}; ${self.PHH_JWT.secondsLeft(token)}s remaining`);
