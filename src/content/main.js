@@ -11,18 +11,41 @@
 
   const { detect } = self.PHH_ADAPTERS;
 
-  const SPOTS_PAGE = () => location.hash === '' || location.hash === '#/';
   const MARKER = 'phh-badge';
+  const HEARTBEAT_MS = 1_000;
+  const REFRESH_MS = 30_000;
+
+  const onSpotsPage = () => location.hash === '' || location.hash === '#/';
 
   let observer = null;
   let bound = null;      // { adapter, container }
   let pending = false;
   let lastSpots = [];
+  let lastRefresh = 0;
 
   // Instrumentation for the soak test: if matching is ever wrong, these move.
+  // NOTE: these are cumulative row-visits across all passes, not current state.
   const stats = { passes: 0, annotated: 0, skipped: 0, unmatched: 0, mismatched: 0 };
 
   const key = (activator, reference) => `${activator}|${reference}`;
+
+  function snapshot() {
+    return {
+      ...stats,
+      spots: lastSpots.length,
+      // Explicit null, never undefined: JSON.stringify drops undefined keys, which
+      // made an unbound extension look like a merely truncated stats object.
+      layout: bound ? bound.adapter.name : null
+    };
+  }
+
+  // Mirrored onto the DOM so stats are readable from the page's console context too.
+  // Content-script globals are not, because content scripts run in an isolated world.
+  function publishStats() {
+    try {
+      document.documentElement.dataset.phhStats = JSON.stringify(snapshot());
+    } catch { /* diagnostics must never break the page */ }
+  }
 
   function requestSpots() {
     return new Promise(resolve => {
@@ -45,7 +68,6 @@
     if (!el) {
       el = document.createElement('span');
       el.className = MARKER;
-      // Anchor to the park cell so the badge travels with content we can locate again.
       const link = row.querySelector('a[href*="#/park/"]');
       (link?.parentElement || row).appendChild(el);
     }
@@ -65,13 +87,44 @@
       `spotId ${spot.spotId}, ${spot.count} spots, expires in ${mins} min`;
   }
 
+  function observe() {
+    if (!bound) return;
+    observer.observe(bound.container, { childList: true, subtree: true, characterData: true });
+  }
+
+  function unbind(why) {
+    if (!bound) return;
+    observer?.disconnect();
+    bound = null;
+    console.log(`[PHH] unbound (${why})`);
+    publishStats();
+  }
+
+  // Idempotent, and cheap when already bound: a property check, no DOM query.
+  function ensureBound() {
+    if (bound && bound.container.isConnected) return true;
+    if (bound) unbind('container detached');
+    if (!onSpotsPage()) return false;
+
+    const found = detect();
+    if (!found) return false;      // markup unrecognized - nothing visible (FR-1.5)
+
+    bound = found;
+    observer ||= new MutationObserver(schedule);
+    observe();
+    console.log(`[PHH] bound to "${found.adapter.name}" layout`);
+    publishStats();
+    return true;
+  }
+
   function pass() {
-    if (!bound || !SPOTS_PAGE()) return;
+    if (!ensureBound()) return;
     const { adapter, container } = bound;
-    if (!container.isConnected) { bound = null; return start(); }
 
     const index = new Map();
-    for (const s of lastSpots) index.set(key(s.activator?.toUpperCase(), s.reference?.toUpperCase()), s);
+    for (const s of lastSpots) {
+      index.set(key(s.activator?.toUpperCase(), s.reference?.toUpperCase()), s);
+    }
 
     // Our own insertions would otherwise re-trigger the observer.
     observer.disconnect();
@@ -84,8 +137,7 @@
         if (!spot) { stats.unmatched++; continue; }
 
         // Self-check: the feed record we matched must agree with what the row shows.
-        // If this ever fires, the matching rule is wrong - which is the whole point
-        // of running this skeleton against live churn before building on it.
+        // If this ever fires, the matching rule is wrong.
         if (spot.activator?.toUpperCase() !== got.activator) {
           stats.mismatched++;
           console.error('[PHH] MISMATCH', { row: got, spot });
@@ -99,6 +151,7 @@
         stats.annotated++;
       }
       stats.passes++;
+      publishStats();
     } finally {
       observe();
     }
@@ -110,34 +163,38 @@
     requestAnimationFrame(() => { pending = false; pass(); });
   }
 
-  function observe() {
-    if (!bound) return;
-    observer.observe(bound.container, { childList: true, subtree: true, characterData: true });
-  }
-
   async function refresh() {
     const spots = await requestSpots();
     if (spots) { lastSpots = spots; schedule(); }
   }
 
-  function start() {
-    if (!SPOTS_PAGE()) return;
-    const found = detect();
-    if (!found) return; // markup unrecognized - do nothing visible (FR-1.5)
-
-    bound = found;
-    observer ||= new MutationObserver(schedule);
-    observe();
-    console.log(`[PHH] bound to "${found.adapter.name}" layout`);
-    refresh();
-    setInterval(refresh, 30_000);
+  // A single self-healing loop.
+  //
+  // The previous version bound once, stopped retrying after 60 s, and on a hash change
+  // cleared the binding with only one retry left. Navigating to a park and back after
+  // that first minute therefore killed the extension silently until a full page reload.
+  // Now every tick re-checks, forever, so no navigation sequence can strand it.
+  function heartbeat() {
+    if (!ensureBound()) return;
+    const now = Date.now();
+    if (now - lastRefresh >= REFRESH_MS) {
+      lastRefresh = now;
+      refresh();
+    }
   }
 
-  // The site is a hash-routed SPA; the spot list appears asynchronously.
-  const boot = setInterval(() => { if (!bound) start(); }, 1000);
-  addEventListener('hashchange', () => { bound = null; observer?.disconnect(); start(); });
-  setTimeout(() => clearInterval(boot), 60_000);
+  addEventListener('hashchange', () => {
+    if (!onSpotsPage()) unbind('left spots page');
+    heartbeat();                   // rebind at once if possible, else on the next tick
+  });
 
-  self.PHH_STATS = () => ({ ...stats, spots: lastSpots.length, layout: bound?.adapter.name });
-  console.log('[PHH] loaded - call PHH_STATS() in this console to inspect matching');
+  setInterval(heartbeat, HEARTBEAT_MS);
+  heartbeat();
+
+  self.PHH_STATS = snapshot;
+  publishStats();
+  console.log(
+    '[PHH] loaded. Stats: PHH_STATS() in the extension console context, or from any ' +
+    'context: JSON.parse(document.documentElement.dataset.phhStats)'
+  );
 })();

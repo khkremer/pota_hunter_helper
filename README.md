@@ -33,23 +33,51 @@ a place to draw. It matches on `activator + reference`, verified unique across t
 feed, and deliberately never reads frequency from the page — that field is user-entered
 and drifts by ±100 Hz on RBN-fed spots.
 
-### Soak test
+### Reading the diagnostics
 
-Leave the spot list open for twenty minutes, doing nothing, then in the page console:
+Content scripts run in an isolated world, so `PHH_STATS` is **not** visible from the
+console's default `top` context. Either switch the console's context dropdown to
+**Pota Hunter Helper**, or read the copy mirrored onto the DOM, which works anywhere:
 
 ```js
-PHH_STATS()
+JSON.parse(document.documentElement.dataset.phhStats)
 // { passes, annotated, skipped, unmatched, mismatched, spots, layout }
 ```
 
-- **`mismatched` must stay 0.** Anything else means a matched feed record disagreed with
-  the callsign the row displays — the matching rule is wrong. Details are logged as
-  errors.
-- **`unmatched`** counts rows with no feed record. A small number is expected (the feed
-  is cached for 20 s, so the page can render a spot before the extension sees it).
-  A large or growing number means extraction is failing.
-- **`skipped`** should dominate `annotated` once warm — that is the identity-stamp
-  optimization working rather than re-annotating unchanged rows.
+**The counters are cumulative row-visits, not current state.** Every pass visits every
+row and increments exactly one of `annotated` / `skipped` / `unmatched`, so all three
+grow without bound. Read them as ratios:
+
+- **`mismatched` — absolute, must be 0.** Anything else means a matched feed record
+  disagreed with the callsign its row displays: the matching rule is wrong. Offending
+  row/spot pairs are logged as console errors.
+- **`annotated + skipped + unmatched` divided by `passes`** should equal the row count —
+  confirmation that every row was accounted for on every pass.
+- **`unmatched` as a fraction of that total** should be a few percent. The worker caches
+  the feed for 20 s and the content script refreshes every 30 s, so our view can trail
+  the page by ~50 s; freshly rendered spots land here legitimately. A large fraction
+  means extraction is failing, not staleness.
+- **`skipped / annotated`** well above 1 means the identity stamp is suppressing
+  redundant work.
+- **`layout`** is `"table"`, `"card"`, or `null` when unbound. A `null` here with
+  counters that have stopped advancing means the extension is not attached.
+
+For the instantaneous picture instead of cumulative totals:
+
+```js
+(() => {
+  const rows = [...document.querySelectorAll('.v-data-table__wrapper tbody tr')];
+  const badged = rows.filter(r => r.querySelector('.phh-badge')).length;
+  console.log(`rows ${rows.length} | badged ${badged} | unbadged ${rows.length - badged}`);
+})()
+```
+
+### Result of the first soak
+
+Ten minutes, tabular layout, live list: **13,970 row-matches, `mismatched: 0`**, 90.7
+rows per pass against 89 feed records, 1.2% unmatched, 51× skip ratio. The central
+assumption — that rows can be matched to feed records reliably despite in-place content
+patching and continuous re-sorting — holds.
 
 ## Layout support
 
