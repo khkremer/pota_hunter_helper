@@ -3,11 +3,9 @@
 // Requests issued here with matching host_permissions are not subject to page CORS,
 // which is why the feed is fetched from the worker rather than the content script.
 //
-// The token is used and discarded - never persisted, never logged. It is preferably
-// read from the cookie store, which keeps it out of page context altogether (DR-1.4);
-// when the site keeps it in localStorage instead, only a content script can reach it
-// and it is passed in. That is not a loss: if it is in localStorage then page context
-// already has it.
+// The session token is used and discarded here - never persisted, never logged. It
+// arrives from the content script, which is the only thing that can read it; see the
+// note above readToken for why the cookie store is not used.
 
 importScripts('lib/jwt.js', 'lib/hunted.js');
 
@@ -23,9 +21,6 @@ const SPOTS_CACHE_MS = 20_000;
 // (DR-3.1). Held in storage rather than memory because the worker gets evicted.
 const HUNTED_TTL_MS = 12 * 60 * 60 * 1000;
 const HUNTED_KEY = 'huntedCache';
-
-// CognitoIdentityServiceProvider.<clientId>.<userSub>.idToken
-const ID_TOKEN_COOKIE = /^CognitoIdentityServiceProvider\.[^.]+\.[^.]+\.idToken$/;
 
 let spotCache = { at: 0, spots: null, inflight: null };
 let huntedInflight = null;
@@ -60,43 +55,20 @@ async function getSpots() {
 // permission for the Cognito endpoint, and means the refresh token is never touched at
 // all. If the token is dead we simply do not fetch, and try again later.
 //
-// The token can live in either of two places, and which one is not ours to choose.
+// The token is supplied by the content script, which reads it from page localStorage.
 //
-// amazon-cognito-identity-js defaults to localStorage, which a service worker cannot
-// read; a cookie-backed store is opt-in. So the cookie is tried first - it keeps the
-// token out of page context entirely (DR-1.4) - and a token supplied by the content
-// script from localStorage is used only as a fallback.
-async function readToken(supplied) {
-  const fromCookie = await readCookieToken();
-  if (fromCookie) return { token: fromCookie, source: 'cookie' };
-  if (supplied) return { token: supplied, source: 'localStorage' };
-  return { token: null, source: null };
-}
-
-async function readCookieToken() {
-  if (!chrome.cookies) {
-    const e = new Error('the "cookies" permission is not granted');
-    e.permission = true;
-    throw e;
-  }
-
-  // Try the URL form first, then fall back to the domain form. They are not
-  // equivalent: the URL form returns only cookies that would be *sent* to that exact
-  // URL, so it misses anything scoped to a subdomain or a narrower path.
-  let cookies = await chrome.cookies.getAll({ url: 'https://pota.app' });
-  let via = 'url';
-  if (!cookies.some(c => ID_TOKEN_COOKIE.test(c.name))) {
-    const byDomain = await chrome.cookies.getAll({ domain: 'pota.app' });
-    if (byDomain.length > cookies.length) { cookies = byDomain; via = 'domain'; }
-  }
-
-  const c = cookies.find(x => ID_TOKEN_COOKIE.test(x.name));
-  if (!c) {
-    // Names only - never values.
-    console.debug(`[PHH] no ID token cookie (${cookies.length} cookies visible via ${via})`);
-    return null;
-  }
-  return c.value || null;
+// The cookie store was tried first and abandoned on evidence: with the "cookies"
+// permission and both host permissions granted, chrome.cookies.getAll({}) returned an
+// empty array. pota.app sets no cookies at all - the session, and POTA_SETTINGS with
+// it, live entirely in localStorage. (POTA_SETTINGS *was* a cookie in 2022, which is
+// what led the earlier investigation astray.)
+//
+// A service worker cannot read page localStorage, so a content script is the only
+// route. That means the token transits page context, which DR-1.4 preferred to avoid -
+// but it is already sitting in page-readable storage, so nothing is exposed that was
+// not exposed already. It is still never persisted here and never logged.
+function readToken(supplied) {
+  return supplied ? { token: supplied, source: 'localStorage' } : { token: null, source: null };
 }
 
 // --- hunted data (authenticated) ---------------------------------------------
@@ -117,7 +89,7 @@ async function fetchAuthed(url, token) {
 }
 
 async function refreshHunted(supplied) {
-  const { token, source } = await readToken(supplied);
+  const { token, source } = readToken(supplied);
   if (!token) return { state: 'signed-out' };
   if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
   console.info(`[PHH] session token found in ${source}; ${self.PHH_JWT.secondsLeft(token)}s remaining`);
@@ -153,7 +125,7 @@ async function getHunted({ force = false, token = null } = {}) {
         huntedInflight = null;
         // Each of these needs something different from the user, so they must not
         // collapse into one message (NFR-3.2).
-        const state = err.permission ? 'no-permission' : err.auth ? 'expired' : 'error';
+        const state = err.auth ? 'expired' : 'error';
         return { state, error: String(err.message || err) };
       });
   }

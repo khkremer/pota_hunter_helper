@@ -3,7 +3,7 @@
   "name": "Pota Hunter Helper",
   "version": "0.3.0",
   "description": "Annotates the POTA.app spot list with information hunters need at a glance.",
-  "permissions": ["storage", "cookies"],
+  "permissions": ["storage"],
   "host_permissions": [
     "https://pota.app/*",
     "https://api.pota.app/*"

@@ -368,11 +368,8 @@
         hunted = { state: d.state };
         // Distinguishable causes, so the console says what would actually fix it.
         const why = {
-          'signed-out': 'no pota.app session token found - if you ARE signed in, open the ' +
-                        'extension\'s service worker console (chrome://extensions -> ' +
-                        'Details -> service worker) for the list of cookies it can see',
-          'no-permission': 'the "cookies" permission is not granted - remove and re-add ' +
-                           'the unpacked extension to accept it',
+          'signed-out': 'no pota.app session token in localStorage - sign in, or reload ' +
+                        'the page if you already are',
           expired: 'pota.app session expired - reload the page to renew it',
           error: `could not load your hunter data: ${d.error || ''}`
         }[d.state];
