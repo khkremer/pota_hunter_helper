@@ -1,0 +1,87 @@
+// Layout adapters - the ONLY place that knows what pota.app's markup looks like.
+//
+// Everything downstream works from feed records, so an adapter's job is narrow:
+// locate the rows, and pull the two fields needed to tie each row to a feed record.
+//
+// Deliberately NOT extracted: frequency, mode, spotter, location, comments. All are
+// present in the feed, which is richer and more trustworthy than the rendered text.
+// Frequency in particular is user-entered and drifts continuously on RBN-fed spots,
+// so it must never be load-bearing (DR-5.2, DR-5.4).
+
+(() => {
+  'use strict';
+
+  const PARK_LINK = 'a[href*="#/park/"]';
+  const NBSP = / /g;
+
+  const clean = s => (s || '').replace(NBSP, ' ').replace(/\s+/g, ' ').trim();
+
+  // "#/park/US-2153" -> "US-2153"
+  function referenceFromLink(link) {
+    const m = /#\/park\/([A-Z0-9-]+)/i.exec(link.getAttribute('href') || '');
+    return m ? m[1].toUpperCase() : null;
+  }
+
+  // Tabular layout: <tr> with cells [time, activator, freq, park, location, spotter, ...]
+  //
+  // The activator cell is located RELATIVE to the park-link cell rather than by
+  // absolute index, so hiding or reordering columns shifts both together. Anchoring
+  // on data-v-* attributes would be worse: those are build-time hashes that change
+  // whenever the site is rebuilt.
+  const tableAdapter = {
+    name: 'table',
+    findContainer: () => document.querySelector('.v-data-table__wrapper tbody'),
+    findRows: c => Array.from(c.querySelectorAll('tr')),
+    extract(row) {
+      const link = row.querySelector(PARK_LINK);
+      if (!link) return null;
+      const reference = referenceFromLink(link);
+      if (!reference) return null;
+
+      const cells = Array.from(row.cells || []);
+      const parkIdx = cells.findIndex(td => td.contains(link));
+      const activatorCell = cells[parkIdx - 2];
+      const activator = clean(activatorCell && activatorCell.textContent);
+      if (!activator) return null;
+
+      return { activator: activator.toUpperCase(), reference };
+    }
+  };
+
+  // Card layout: title reads "CALL &nbsp; @ &nbsp; REF", so one element yields both.
+  const cardAdapter = {
+    name: 'card',
+    findContainer: () => {
+      const card = document.querySelector('.v-card__title ' + PARK_LINK)
+        || document.querySelector(PARK_LINK);
+      const card2 = card && card.closest('.v-card');
+      return card2 ? card2.parentElement.parentElement : null;
+    },
+    findRows: c => Array.from(c.querySelectorAll('.v-card')),
+    extract(card) {
+      const link = card.querySelector(PARK_LINK);
+      if (!link) return null;
+      const reference = referenceFromLink(link);
+      if (!reference) return null;
+
+      const title = clean(card.querySelector('.v-card__title span')?.textContent);
+      const activator = clean(title.split('@')[0]);
+      if (!activator) return null;
+
+      return { activator: activator.toUpperCase(), reference };
+    }
+  };
+
+  // Table first - it is the layout being built against (FR-1.4).
+  function detect() {
+    for (const a of [tableAdapter, cardAdapter]) {
+      const container = a.findContainer();
+      if (container && a.findRows(container).some(r => a.extract(r))) {
+        return { adapter: a, container };
+      }
+    }
+    return null; // unrecognized markup -> caller does nothing visible (FR-1.5)
+  }
+
+  self.PHH_ADAPTERS = { detect, tableAdapter, cardAdapter };
+})();

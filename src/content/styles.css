@@ -1,0 +1,16 @@
+/* Deliberately plain for the skeleton. Legibility work belongs with the real
+   indicators (FR-2.7), which must not rely on color alone. */
+
+.phh-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid currentColor;
+  border-radius: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 16px;
+  opacity: 0.75;
+  white-space: nowrap;
+  vertical-align: middle;
+}

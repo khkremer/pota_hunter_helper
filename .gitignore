@@ -1,0 +1,11 @@
+# Captured API responses - contain personal contact history
+pota-capture/
+*.har
+
+# Local scratch
+*.local.json
+
+node_modules/
+npm-debug.log*
+
+.DS_Store
