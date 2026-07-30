@@ -335,8 +335,31 @@
 
   // Personal data is fetched separately and never blocks rendering: spots appear as
   // soon as the feed arrives, and the needed indicators fill in behind them (DR-2.2).
+  // The session token may live in localStorage rather than in a cookie.
+  //
+  // amazon-cognito-identity-js uses exactly this key shape, and localStorage is its
+  // default store; a cookie-backed variant is opt-in. The service worker cannot read
+  // page localStorage at all, so if that is where the token is, only a content script
+  // can reach it.
+  //
+  // Passing it to the worker means the token briefly transits page context, which
+  // DR-1.4 preferred to avoid - but if it is sitting in localStorage then page context
+  // already has it, so nothing is actually exposed that was not exposed already.
+  const ID_TOKEN_KEY = /^CognitoIdentityServiceProvider\.[^.]+\.[^.]+\.idToken$/;
+
+  function localToken() {
+    try {
+      for (const k of Object.keys(localStorage)) {
+        if (ID_TOKEN_KEY.test(k)) return localStorage.getItem(k) || null;
+      }
+    } catch { /* storage can be blocked outright */ }
+    return null;
+  }
+
   function requestHunted() {
-    ask({ type: 'hunted' }).then(res => {
+    // Sent every time rather than cached here: the site renews the token in place, so
+    // reading it fresh is what keeps the session current without a refresh flow.
+    ask({ type: 'hunted', token: localToken() }).then(res => {
       if (!res?.ok) return;   // stays unauthenticated; ask() has already reported why
       const d = res.data;
       if (d.state === 'ok') {

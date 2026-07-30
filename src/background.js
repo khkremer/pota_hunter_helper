@@ -2,8 +2,12 @@
 //
 // Requests issued here with matching host_permissions are not subject to page CORS,
 // which is why the feed is fetched from the worker rather than the content script.
-// It also keeps the token out of page context entirely (DR-1.4): the token is read from
-// the cookie store, used, and never stored, messaged, or logged.
+//
+// The token is used and discarded - never persisted, never logged. It is preferably
+// read from the cookie store, which keeps it out of page context altogether (DR-1.4);
+// when the site keeps it in localStorage instead, only a content script can reach it
+// and it is passed in. That is not a loss: if it is in localStorage then page context
+// already has it.
 
 importScripts('lib/jwt.js', 'lib/hunted.js');
 
@@ -51,11 +55,25 @@ async function getSpots() {
 // Read fresh on every use, never held anywhere.
 //
 // No refresh flow is implemented, deliberately: the site maintains its own session and
-// writes the renewed token back to this cookie, so re-reading picks it up for free.
-// That avoids implementing Cognito InitiateAuth, avoids a host permission for the
-// Cognito endpoint, and means the refresh token is never touched at all. If the token
-// is dead we simply do not fetch, and try again later.
-async function readToken() {
+// writes the renewed token back to wherever it keeps it, so re-reading picks up the
+// fresh one for free. That avoids implementing Cognito InitiateAuth, avoids a host
+// permission for the Cognito endpoint, and means the refresh token is never touched at
+// all. If the token is dead we simply do not fetch, and try again later.
+//
+// The token can live in either of two places, and which one is not ours to choose.
+//
+// amazon-cognito-identity-js defaults to localStorage, which a service worker cannot
+// read; a cookie-backed store is opt-in. So the cookie is tried first - it keeps the
+// token out of page context entirely (DR-1.4) - and a token supplied by the content
+// script from localStorage is used only as a fallback.
+async function readToken(supplied) {
+  const fromCookie = await readCookieToken();
+  if (fromCookie) return { token: fromCookie, source: 'cookie' };
+  if (supplied) return { token: supplied, source: 'localStorage' };
+  return { token: null, source: null };
+}
+
+async function readCookieToken() {
   if (!chrome.cookies) {
     const e = new Error('the "cookies" permission is not granted');
     e.permission = true;
@@ -74,15 +92,8 @@ async function readToken() {
 
   const c = cookies.find(x => ID_TOKEN_COOKIE.test(x.name));
   if (!c) {
-    // Names only - never values. Enough to tell "signed out" from "we are looking in
-    // the wrong place", which are very different problems.
-    const cognito = cookies.filter(x => /cognito/i.test(x.name)).map(x => x.name);
-    console.info(
-      `[PHH] no ID token found via ${via}. ${cookies.length} cookies visible` +
-      (cognito.length ? `; Cognito-like names: ${JSON.stringify(cognito)}`
-                      : '; none look like Cognito') +
-      `. All names: ${JSON.stringify(cookies.map(x => x.name))}`
-    );
+    // Names only - never values.
+    console.debug(`[PHH] no ID token cookie (${cookies.length} cookies visible via ${via})`);
     return null;
   }
   return c.value || null;
@@ -105,10 +116,11 @@ async function fetchAuthed(url, token) {
   return res.json();
 }
 
-async function refreshHunted() {
-  const token = await readToken();
+async function refreshHunted(supplied) {
+  const { token, source } = await readToken(supplied);
   if (!token) return { state: 'signed-out' };
   if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
+  console.info(`[PHH] session token found in ${source}; ${self.PHH_JWT.secondsLeft(token)}s remaining`);
 
   const [parks, locations] = await Promise.all([
     fetchAuthed(HUNTED_PARKS_URL, token),
@@ -125,13 +137,13 @@ async function refreshHunted() {
   };
 }
 
-async function getHunted({ force = false } = {}) {
+async function getHunted({ force = false, token = null } = {}) {
   if (!force) {
     const { [HUNTED_KEY]: cached } = await chrome.storage.local.get(HUNTED_KEY);
     if (cached?.state === 'ok' && Date.now() - cached.updated < HUNTED_TTL_MS) return cached;
   }
   if (!huntedInflight) {
-    huntedInflight = refreshHunted()
+    huntedInflight = refreshHunted(token)
       .then(async result => {
         huntedInflight = null;
         if (result.state === 'ok') await chrome.storage.local.set({ [HUNTED_KEY]: result });
@@ -152,7 +164,8 @@ async function getHunted({ force = false } = {}) {
 
 const handlers = {
   spots: () => getSpots().then(spots => ({ ok: true, spots })),
-  hunted: msg => getHunted({ force: !!msg.force }).then(data => ({ ok: true, data }))
+  hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null })
+            .then(data => ({ ok: true, data }))
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
