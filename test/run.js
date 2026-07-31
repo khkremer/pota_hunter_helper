@@ -243,6 +243,58 @@ section('logqso: a row that changed identity must not be logged (FR-5.10)');
   check('row now shows another park', verify({ activator: 'K5KHK', reference: 'US-9999' }, spot), false);
 }
 
+// ---------------------------------------------------------------- qsy
+load('../src/lib/qsy.js');
+const QS = self.PHH_QSY;
+
+section('qsy: phone sideband follows the band');
+// Below 10 MHz is lower sideband by long convention, above it upper - and 60 m is the
+// exception operators expect to be upper, which falls out correctly here.
+for (const [khz, want] of [['1840','LSB'], ['3573','LSB'], ['7185','LSB'],
+                           ['5357','USB'], ['10120','USB'], ['14285','USB'],
+                           ['21300','USB'], ['28400','USB'], ['144200','USB']])
+  check(`${khz} kHz -> ${want}`, QS.sidebandFor(khz), want);
+
+section('qsy: POTA mode -> radio mode');
+// POTA records what was operated; a radio needs a demodulator name. Rigs and control
+// software disagree on those names, so CW and data are configurable (FR-4.2).
+check('SSB on 40 m', QS.radioMode({ mode: 'SSB', frequency: '7185' }, {}), 'LSB');
+check('SSB on 20 m', QS.radioMode({ mode: 'SSB', frequency: '14285' }, {}), 'USB');
+check('CW, default', QS.radioMode({ mode: 'CW', frequency: '7003.5' }, {}), 'CW');
+check('CW, rig wants CWR', QS.radioMode({ mode: 'CW', frequency: '7003.5' }, { qsyCwMode: 'CWR' }), 'CWR');
+check('FT8, default', QS.radioMode({ mode: 'FT8', frequency: '14074' }, {}), 'USB');
+check('FT8, rig wants PKTUSB', QS.radioMode({ mode: 'FT8', frequency: '14074' }, { qsyDataMode: 'PKTUSB' }), 'PKTUSB');
+check('FT4 uses the same data setting', QS.radioMode({ mode: 'FT4', frequency: '14080' }, { qsyDataMode: 'DATA-U' }), 'DATA-U');
+// Digital modes keep appearing; anything unrecognised is still a data mode.
+check('an unknown digital mode', QS.radioMode({ mode: 'JS8', frequency: '14078' }, { qsyDataMode: 'PKTUSB' }), 'PKTUSB');
+check('a real radio mode passes through', QS.radioMode({ mode: 'AM', frequency: '3885' }, {}), 'AM');
+check('no mode, no answer', QS.radioMode({ mode: '', frequency: '14032' }, {}), null);
+
+section('qsy: kHz -> Hz');
+check('14032.4', QS.toHz('14032.4'), 14032400);
+check('sub-hertz rounded away', QS.toHz('2400.042027'), 2400042);
+check('not a number', QS.toHz('abc'), null);
+
+section('qsy: the request');
+{
+  const cfg = { proxyHost: 'localhost', proxyPort: 8073, qsyDataMode: 'PKTUSB' };
+  const b = QS.buildQsyRequest({ mode: 'FT8', frequency: '14074.0' }, cfg);
+  check('url', b.url, 'http://localhost:8073/omnirig/qsy?freq=14074000&mode=PKTUSB');
+  check('band reported back', b.band, '20M');
+  check('no mode yields no url', QS.buildQsyRequest({ mode: '', frequency: '14074' }, cfg).url, undefined);
+  // A bandless frequency is the user's radio and their call - surfaced, not refused.
+  check('bandless frequency still builds', !!QS.buildQsyRequest({ mode: 'FT4', frequency: '2400.042027' }, cfg).url, true);
+  check('  ...and reports no band', QS.buildQsyRequest({ mode: 'FT4', frequency: '2400.042027' }, cfg).band, null);
+}
+
+section('qsy: what the radio said');
+check('tuned', QS.interpret(200, 'OK'), { state: 'tuned', text: 'OK' });
+check('proxy rejected it', QS.interpret(400, 'Invalid or missing freq/mode'),
+  { state: 'rejected', text: 'Invalid or missing freq/mode' });
+// rigctl's own stderr names the real fault, so it is passed through rather than summarised.
+check('rigctl error survives intact', QS.interpret(500, 'rigctl failed: open: No such file or directory'),
+  { state: 'failed', text: 'rigctl failed: open: No such file or directory' });
+
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 

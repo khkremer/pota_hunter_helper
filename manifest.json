@@ -32,6 +32,7 @@
         "src/lib/spotinfo.js",
         "src/lib/hunted.js",
         "src/lib/logqso.js",
+        "src/lib/qsy.js",
         "src/content/adapters.js",
         "src/content/logpanel.js",
         "src/content/main.js"

@@ -7,7 +7,8 @@
 // arrives from the content script, which is the only thing that can read it; see the
 // note above readToken for why the cookie store is not used.
 
-importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/logqso.js');
+importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
+              'lib/logqso.js', 'lib/qsy.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -186,6 +187,19 @@ async function logQso(msg) {
   return result;
 }
 
+async function qsy(msg) {
+  const settings = await self.PHH_SETTINGS.load();
+  if (!settings.enableQsy) return { state: 'disabled' };
+
+  const built = self.PHH_QSY.buildQsyRequest(msg.spot, settings);
+  if (built.problems) return { state: 'invalid', problems: built.problems };
+
+  const result = await callProxy(built.url);
+  // Echo what was actually asked for, so a wrong outcome can be traced to the request
+  // rather than guessed at.
+  return { ...result, hz: built.hz, mode: built.mode, band: built.band };
+}
+
 async function pingProxy() {
   const settings = await self.PHH_SETTINGS.load();
   return callProxy(self.PHH_LOGQSO.pingUrl(settings));
@@ -198,6 +212,7 @@ const handlers = {
   hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null, source: msg.source || null })
             .then(data => ({ ok: true, data })),
   logQso: msg => logQso(msg).then(result => ({ ok: true, result })),
+  qsy: msg => qsy(msg).then(result => ({ ok: true, result })),
   pingProxy: () => pingProxy().then(result => ({ ok: true, result }))
 };
 

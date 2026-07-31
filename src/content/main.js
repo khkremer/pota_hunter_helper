@@ -214,6 +214,21 @@
         `Reverse Beacon report via ${spot.spotter}`));
     }
 
+    if (settings.enableQsy) {
+      const q = document.createElement('button');
+      q.className = 'phh-chip phh-qsy' + (band ? '' : ' phh-warn');
+      q.textContent = 'QSY';
+      q.title = band
+        ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
+        : `${spot.frequency} kHz is in no amateur band — probably mistyped. Tuning there anyway is up to you.`;
+      q.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        qsyTo(row, spot.spotId, q);
+      });
+      el.append(q);
+    }
+
     if (settings.enableLogging) {
       const b = document.createElement('button');
       b.className = 'phh-chip phh-log';
@@ -386,6 +401,56 @@
       if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
       return { ...res.result, where: PHH_LOGQSO.proxyBase(settings) };
     }, anchor);
+  }
+
+  // Tuning is one click, so the outcome has to report itself. The control briefly
+  // carries the result rather than opening a dialog for it.
+  async function qsyTo(row, spotId, button) {
+    const check = verifyRow(row, spotId);
+    if (!check.ok) { flashButton(button, 'bad', '?', check.why); return; }
+
+    const original = button.textContent;
+    button.disabled = true;
+    button.textContent = '…';
+    const res = await ask({ type: 'qsy', spot: check.spot });
+    button.disabled = false;
+    button.textContent = original;
+
+    const r = res?.ok ? res.result : null;
+    if (!r) return flashButton(button, 'bad', '!', 'The extension worker did not respond.');
+
+    switch (r.state) {
+      case 'tuned':
+        return flashButton(button, 'ok', '✓', `Tuned to ${r.hz} Hz ${r.mode}`);
+      case 'invalid':
+        return flashButton(button, 'bad', '!', 'Not sent: ' + r.problems.join('; '));
+      case 'disabled':
+        return flashButton(button, 'bad', '!', 'Rig control is switched off in the options.');
+      case 'unreachable':
+        return flashButton(button, 'bad', '!',
+          `No answer from the connector at ${PHH_LOGQSO.proxyBase(settings)}. Is it running?`);
+      case 'rejected':
+      default:
+        // rigctl's own message names the real fault - no such device, port busy,
+        // unsupported mode - so it is passed through rather than summarised.
+        return flashButton(button, 'bad', '!', r.text || 'The radio did not accept it.');
+    }
+  }
+
+  // Result shown on the control itself, and left in its tooltip afterwards so a failure
+  // can still be read once the flash has passed.
+  function flashButton(button, cls, glyph, message) {
+    if (!button?.isConnected) { console.warn('[PHH]', message); return; }
+    const label = button.textContent;
+    button.classList.add('phh-flash-' + cls);
+    button.textContent = glyph;
+    button.title = message;
+    if (cls === 'bad') console.warn('[PHH]', message);
+    setTimeout(() => {
+      if (!button.isConnected) return;
+      button.classList.remove('phh-flash-' + cls);
+      button.textContent = label;
+    }, cls === 'ok' ? 900 : 2500);
   }
 
   function schedule() {

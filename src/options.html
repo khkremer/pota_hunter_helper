@@ -23,7 +23,8 @@
 </head>
 <body>
   <h1>Pota Hunter Helper</h1>
-  <p class="sub">Everything below is derived from the public spot feed. No sign-in required.</p>
+  <p class="sub">Spot information needs nothing. The needed-park indicators use the pota.app
+     sign-in you already have; logging and rig control need a connector running locally.</p>
 
   <fieldset>
     <legend>Your hunted data</legend>
@@ -82,9 +83,10 @@
   </fieldset>
 
   <fieldset>
-    <legend>Logging</legend>
-    <p class="hint" style="margin:0 0 10px">Sends contacts to a local connector, which
-      forwards them to your logging program. Requires
+    <legend>Logging and rig control</legend>
+    <p class="hint" style="margin:0 0 10px">Both talk to a local connector at the address
+      below — one forwards contacts to your logging program, the other tunes your radio.
+      Requires
       <a href="https://github.com/khkremer/POTAPlus_NodeProxy" target="_blank" rel="noopener">POTAPlus_NodeProxy</a>
       or something serving the same endpoint.</p>
 
@@ -109,6 +111,22 @@
       <button id="proxy_test" type="button">Test connection</button>
       <span id="proxy_status" class="hint"></span>
     </p>
+
+    <label><input type="checkbox" data-key="enableQsy">
+      <span><span class="name">Show a QSY button on each spot</span>
+      <span class="hint">Tunes your radio to the spot, through the same connector.</span></span></label>
+
+    <p style="margin:10px 0 0">
+      <label style="display:inline-flex;gap:6px;align-items:center;padding:0;flex-wrap:wrap">
+        <span class="hint">Radio mode for CW</span>
+        <input type="text" data-key="qsyCwMode" size="6" placeholder="CW">
+        <span class="hint">&nbsp; for data modes</span>
+        <input type="text" data-key="qsyDataMode" size="8" placeholder="USB">
+      </label>
+    </p>
+    <p class="hint" style="margin:4px 0 0">Rigs disagree on names: one wants
+      <code>USB</code> for FT8, another <code>PKTUSB</code> or <code>DATA-U</code>, and CW
+      may need <code>CWR</code>. Phone needs no setting — sideband follows the band.</p>
 
     <label style="margin-top:10px"><input type="checkbox" data-key="prefillParkComment">
       <span><span class="name">Prefill the comment with the park</span>

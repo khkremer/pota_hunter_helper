@@ -4,8 +4,8 @@ A Chrome extension that annotates the [POTA.app](https://pota.app) spot list wit
 information a hunter needs at a glance — which parks, locations and bands are still
 needed, and which contacts would not count.
 
-**Status: stage 4.** Annotates each spot with what a hunter needs to decide whether to
-chase it, and logs the contact afterwards. No rig control yet.
+**Status: stage 5.** Annotates each spot with what a hunter needs to decide whether to
+chase it, tunes the radio to it, and logs the contact afterwards.
 
 ## What it shows
 
@@ -22,6 +22,7 @@ Each spot gains a row of chips, every one individually switchable in the options
 | `23dB 22wpm` | Signal strength and code speed, parsed from Reverse Beacon reports (~21% of spots). |
 | *comment* | The **activator's own** most recent words — `QRT`, `3-fer: US-1585 US-4567`, `QSY 20m` — not the last re-spotter's, which is often automated boilerplate. Present on ~63% of spots. |
 | `QRZ` | Lookup links for the activator. RBN and PSK Reporter are available too, off by default. |
+| `QSY` | Tunes your radio to the spot. Off until configured. |
 | `LOG` | Opens a form to log the contact through a local connector. Off until configured. |
 
 Preferences apply to any open spot list immediately, without reloading.
@@ -168,9 +169,9 @@ from page CORS and responses can actually be read.
    expires with the activation, or a dismissal will silently suppress the same park's
    *next* activation weeks later)
 3. ~~Authentication, needed-park and needed-region indicators~~ — done
-4. **Logging via a local proxy** ← here. Single contacts work; park-to-park,
+4. ~~Logging via a local proxy~~ — single contacts done; park-to-park,
    multi-operator sites and custom log fields still to come
-5. Rig control
+5. **Rig control** ← here. Tuning works; scanning the list is still to come
 6. Award progress panel, exports, remaining indicators
 7. Rotator
 
@@ -236,3 +237,26 @@ The connector's reply is read and reported: logged, already-logged (a duplicate 
 connector rejected), a downstream failure with its message, or no answer at all — which
 means the connector itself is not running. Those need different fixes, so they are not
 collapsed into one message.
+
+## Rig control
+
+`QSY` tunes your radio to a spot through the same connector, which passes the frequency
+and mode to hamlib's `rigctl`.
+
+The work is in the mode mapping. POTA records what was *operated* — `SSB`, `FT8`, `CW` —
+while a radio needs a demodulator name, and the two vocabularies do not line up:
+
+- **Phone** needs no configuration. The sideband follows the band, lower below 10 MHz and
+  upper above it, with 60 m upper as operators expect.
+- **CW** and **data modes** are configurable, because rigs and control software disagree.
+  One wants `USB` for FT8, another `PKTUSB` or `DATA-U`; CW may need `CWR` depending on
+  which sideband the rig uses.
+- Anything unrecognised is treated as a data mode, so a digital mode that appears next
+  year still tunes correctly.
+
+A frequency in no amateur band is **not** refused — it is your radio and your call — but
+the button is marked and says so, rather than tuning there silently.
+
+The result appears on the button itself rather than in a dialog, since tuning is one
+click. Failures keep `rigctl`'s own message, which names the actual fault: no such
+device, port busy, unsupported mode.

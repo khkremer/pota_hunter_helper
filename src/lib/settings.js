@@ -27,10 +27,15 @@
     linkRbn: false,
     linkPskReporter: false,
 
-    // Logging through a local proxy. Off until configured: it needs software running
-    // on the user's machine, and permission for that origin is requested only when
-    // they turn it on (NFR-1.2).
+    // Logging and rig control both go through a local proxy, sharing one address.
+    // Off until configured: they need software running on the user's machine, and
+    // permission for that origin is requested only when one is turned on (NFR-1.2).
     enableLogging: false,
+    enableQsy: false,
+    // Rigs and control software disagree on mode names: one wants USB for FT8,
+    // another PKTUSB or DATA-U, and CW may need CWR depending on sideband (FR-4.2).
+    qsyCwMode: 'CW',
+    qsyDataMode: 'USB',
     proxyProto: 'http',
     proxyHost: 'localhost',
     proxyPort: '8073',

@@ -24,9 +24,9 @@
 
   const proxyOrigin = s => `${s.proxyProto || 'http'}://${s.proxyHost || 'localhost'}:${s.proxyPort || 8073}/*`;
 
-  // Permission for the connector's address is requested only when logging is switched
-  // on, and only for that one origin (NFR-1.2). It has to be asked for from a user
-  // gesture, which is why it lives on the checkbox handler.
+  // Permission for the connector's address is requested only when logging or rig
+  // control is switched on, and only for that one origin (NFR-1.2). It must be asked
+  // for from a user gesture, which is why it lives on the checkbox handler.
   async function ensureProxyPermission() {
     const current = await load();
     const origins = [proxyOrigin(current)];
@@ -37,11 +37,11 @@
 
   for (const box of boxes) {
     box.addEventListener('change', async () => {
-      if (box.dataset.key === 'enableLogging' && box.checked) {
+      if ((box.dataset.key === 'enableLogging' || box.dataset.key === 'enableQsy') && box.checked) {
         if (!await ensureProxyPermission()) {
           box.checked = false;
           document.getElementById('proxy_status').textContent =
-            'Permission declined — logging stays off.';
+            'Permission declined — that stays off.';
           return;
         }
       }
@@ -56,9 +56,10 @@
       flash();
       // The address moved, so any permission granted for the old one no longer applies.
       const s = await load();
-      if (s.enableLogging && !await chrome.permissions.contains({ origins: [proxyOrigin(s)] })) {
+      // Either feature reaching the proxy needs permission for the new address.
+      if ((s.enableLogging || s.enableQsy) && !await chrome.permissions.contains({ origins: [proxyOrigin(s)] })) {
         document.getElementById('proxy_status').textContent =
-          'New address needs permission — switch logging off and on again to grant it.';
+          'New address needs permission — switch logging or QSY off and on again to grant it.';
       }
     });
   }

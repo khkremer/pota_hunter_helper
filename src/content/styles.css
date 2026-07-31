@@ -151,3 +151,28 @@ button.phh-log:hover { background: currentColor; filter: invert(1); }
   .phh-panel-status.warn { color: #ffcc80; }
   .phh-panel-status.bad  { color: #f2b8b5; }
 }
+
+/* QSY sits beside LOG and behaves the same way, except that its result appears on the
+   control itself - tuning is one click and does not warrant a dialog. */
+button.phh-qsy {
+  cursor: pointer;
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  padding: 0 6px;
+  background: transparent;
+  color: inherit;
+  min-width: 3.6em;
+}
+button.phh-qsy:hover:not(:disabled) { background: currentColor; filter: invert(1); }
+button.phh-qsy:disabled { opacity: .6; cursor: default; }
+
+/* A frequency in no amateur band. Tuning there is still allowed - it is the user's
+   radio - but it is marked by shape as well as colour rather than acted on silently. */
+button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
+@media (prefers-color-scheme: dark) { button.phh-qsy.phh-warn { color: #f2b8b5; } }
+
+.phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; filter: none !important; }
+.phh-flash-bad { background: #b3261e !important; color: #fff !important; filter: none !important; }
