@@ -145,6 +145,9 @@ src/lib/bands.js           frequency -> band name
 src/lib/spotinfo.js        derived facts about a spot
 src/lib/hunted.js          "have I worked this?" over projected personal data
 src/lib/logqso.js          building and interpreting a log submission
+src/lib/qsy.js             POTA mode -> radio mode, and the tune request
+src/lib/csv.js             RFC 4180 output
+src/lib/proxy.js           calling the local connector
 src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
 src/content/adapters.js    the only module aware of page markup

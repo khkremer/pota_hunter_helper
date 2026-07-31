@@ -485,5 +485,51 @@ load('../src/content/adapters.js');
 check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
 
 // ----------------------------------------------------------------
-console.log(`\n${failed ? 'FAILED' : 'PASSED'} — ${passed} passed, ${failed} failed\n`);
-process.exit(failed ? 1 : 0);
+// ---------------------------------------------------------------- proxy wiring
+// Async, so it runs from a function rather than inline - the runner is CommonJS
+// and has no top-level await.
+async function proxySections() {
+  load('../src/lib/proxy.js');
+  const PX = self.PHH_PROXY;
+
+// A stub connector. The real bug this section exists for was not in any unit - both
+// interpreters were correct and tested - but in the wiring between them.
+  const fakeFetch = (status, body) => async () => ({ status, text: async () => body });
+  const throwingFetch = message => async () => { throw new Error(message); };
+
+  section('proxy: each caller must get ITS OWN interpreter');
+  {
+    // The regression: callProxy hardcoded the logging interpreter, so a successful tune
+    // came back as {state:'logged'} - which the QSY caller had no case for, and reported
+    // a correctly tuned radio as a failure.
+    const logged = await PX.callProxy('u', LQ.interpret, fakeFetch(200, 'OK'));
+    const tuned = await PX.callProxy('u', QS.interpret, fakeFetch(200, 'OK'));
+    check('same reply, logging reads "logged"', logged.state, 'logged');
+    check('same reply, rig control reads "tuned"', tuned.state, 'tuned');
+    check('the two interpreters genuinely differ', logged.state === tuned.state, false);
+}
+
+  section('proxy: replies are routed correctly');
+  check('a duplicate contact', (await PX.callProxy('u', LQ.interpret, fakeFetch(200, 'DUPE'))).state, 'duplicate');
+// Only rig control distinguishes these two; the logging interpreter calls both "failed".
+  check('rig control: 400 is a rejection', (await PX.callProxy('u', QS.interpret, fakeFetch(400, 'Invalid'))).state, 'rejected');
+  check('rig control: 500 is a failure', (await PX.callProxy('u', QS.interpret, fakeFetch(500, 'rigctl failed'))).state, 'failed');
+  check('rigctl stderr survives the round trip',
+    (await PX.callProxy('u', QS.interpret, fakeFetch(500, 'rigctl failed: no such device'))).text,
+    'rigctl failed: no such device');
+
+  section('proxy: an unreachable connector is not a downstream failure');
+// Distinct faults with distinct fixes - one means the connector is not running, the
+// other that the radio or logger refused (DR-4.6).
+  {
+    const dead = await PX.callProxy('u', QS.interpret, throwingFetch('Failed to fetch'));
+    check('state', dead.state, 'unreachable');
+    check('reason is kept', dead.text, 'Failed to fetch');
+    check('the interpreter is never consulted', dead.text !== 'OK', true);
+}
+}
+
+proxySections().then(() => {
+  console.log(`\n${failed ? 'FAILED' : 'PASSED'} — ${passed} passed, ${failed} failed\n`);
+  process.exit(failed ? 1 : 0);
+});

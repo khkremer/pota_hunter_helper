@@ -8,7 +8,8 @@
 // note above readToken for why the cookie store is not used.
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
-              'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js');
+              'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
+              'lib/proxy.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -157,19 +158,10 @@ async function getHunted({ force = false, token = null, source = null } = {}) {
 
 // --- logging to the local proxy ----------------------------------------------
 
-// Distinguishes an unreachable proxy from a proxy that answered with a failure: the
-// first means the connector is not running, the second that the logging program
-// rejected the contact. They call for different things from the user (DR-4.6).
-async function callProxy(url) {
-  let res;
-  try {
-    res = await fetch(url, { cache: 'no-store' });
-  } catch (err) {
-    return { state: 'unreachable', text: String(err.message || err) };
-  }
-  const body = await res.text().catch(() => '');
-  return self.PHH_LOGQSO.interpret(res.status, body);
-}
+// Every call names its own interpreter. Logging and rig control speak to the same
+// connector but read its replies differently - "OK" means logged for one and tuned for
+// the other, and only rig control distinguishes a 400 rejection from a 500 failure.
+const callProxy = (url, interpret) => self.PHH_PROXY.callProxy(url, interpret);
 
 async function logQso(msg) {
   const settings = await self.PHH_SETTINGS.load();
@@ -180,7 +172,7 @@ async function logQso(msg) {
   // permanent entry in an awards submission (FR-5.10).
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
-  const result = await callProxy(built.url);
+  const result = await callProxy(built.url, self.PHH_LOGQSO.interpret);
   // Remember the power for the next contact, but only once one has actually been made.
   if (result.state === 'logged' && String(msg.input.txPower || '').trim()) {
     await self.PHH_SETTINGS.save({ lastTxPower: String(msg.input.txPower).trim() });
@@ -195,7 +187,7 @@ async function qsy(msg) {
   const built = self.PHH_QSY.buildQsyRequest(msg.spot, settings);
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
-  const result = await callProxy(built.url);
+  const result = await callProxy(built.url, self.PHH_QSY.interpret);
   // Echo what was actually asked for, so a wrong outcome can be traced to the request
   // rather than guessed at.
   return { ...result, hz: built.hz, mode: built.mode, band: built.band };
@@ -203,7 +195,7 @@ async function qsy(msg) {
 
 async function pingProxy() {
   const settings = await self.PHH_SETTINGS.load();
-  return callProxy(self.PHH_LOGQSO.pingUrl(settings));
+  return callProxy(self.PHH_LOGQSO.pingUrl(settings), self.PHH_LOGQSO.interpret);
 }
 
 // --- exporting the hunter log ------------------------------------------------
