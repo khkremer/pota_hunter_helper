@@ -2,10 +2,14 @@
   'use strict';
 
   const { load, save } = self.PHH_SETTINGS;
-  const boxes = Array.from(document.querySelectorAll('input[data-key]'));
   const saved = document.getElementById('saved');
 
-  const texts = Array.from(document.querySelectorAll('input[type=text][data-key]'));
+  // These two selectors must not overlap. `input[data-key]` would also match the text
+  // fields, attaching both handlers to them - so typing a hostname would fire the
+  // checkbox handler too and save `proxyHost: false` alongside the real value, with
+  // whichever write landed last deciding the outcome.
+  const boxes = Array.from(document.querySelectorAll('input[type=checkbox][data-key]'));
+  const texts = Array.from(document.querySelectorAll('input[type=text][data-key], select[data-key]'));
 
   const settings = await load();
   for (const box of boxes) box.checked = !!settings[box.dataset.key];
