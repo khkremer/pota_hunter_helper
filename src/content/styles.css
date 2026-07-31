@@ -27,6 +27,11 @@ td.phh-cell {
 
 .phh-chip {
   display: inline-block;
+  /* These are labels, not prose. Without this they inherit the text I-beam, because a
+     span holding text is selectable content as far as the browser is concerned - which
+     makes them read as page copy rather than as interface. Interactive chips override
+     it below. */
+  cursor: default;
   padding: 0 5px;
   border: 1px solid currentColor;
   border-radius: 3px;
@@ -77,7 +82,9 @@ td.phh-cell {
 
 .phh-rbn { opacity: .75; }
 
-.phh-link { text-decoration: none; opacity: .8; font-weight: 600; }
+/* Stated explicitly: the rule above is an author style and so beats the browser's
+   own pointer cursor for anchors, which would otherwise apply here. */
+.phh-link { cursor: pointer; text-decoration: none; opacity: .8; font-weight: 600; }
 .phh-link:hover { opacity: 1; text-decoration: underline; }
 
 /* The activator's own words. Given room to read, but capped so one talkative
