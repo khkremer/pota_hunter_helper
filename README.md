@@ -5,7 +5,7 @@ information a hunter needs at a glance — which parks, locations and bands are 
 needed, and which contacts would not count.
 
 **Status: stage 5.** Annotates each spot with what a hunter needs to decide whether to
-chase it, tunes the radio to it, and logs the contact afterwards.
+chase it, tunes the radio to it, and logs the contact afterwards. Exports the hunter log.
 
 ## What it shows
 
@@ -260,3 +260,31 @@ the button is marked and says so, rather than tuning there silently.
 The result appears on the button itself rather than in a dialog, since tuning is one
 click. Failures keep `rigctl`'s own message, which names the actual fault: no such
 device, port busy, unsupported mode.
+
+## Exporting the hunter log
+
+The options page downloads your complete hunter QSO log as CSV — one row per contact,
+every field the API returns. Needs a pota.app tab open and signed in, since that is where
+the session token lives.
+
+It is fetched fresh each time and **never stored**. At roughly 23,000 contacts the log is
+about 11.7 MB as JSON and comes 100 rows per request, so caching it is exactly what
+DR-3.2 forbids; exporting is not caching. The fetch runs about 230 requests in small
+batches — sequential would take minutes, all at once would be inconsiderate to an
+undocumented API — and reports progress as it goes.
+
+Your **hunted-parks** and **activated-parks** lists are already downloadable from pota.app
+itself, so they are not duplicated here.
+
+Some details that matter for a file you will open in a spreadsheet:
+
+- **Proper RFC 4180 quoting.** The tempting shortcut is `JSON.stringify` per field, which
+  agrees with CSV on ordinary text and diverges exactly where it hurts: a value containing
+  a double quote becomes `\"` rather than `""`, and a spreadsheet silently splits the
+  column. Nothing in the current data triggers this — no quotes, backslashes or newlines
+  anywhere — but a park named `The "Big Woods" Preserve` would.
+- **Columns are the union of all rows**, not the first row's keys, so a field only later
+  contacts carry is not silently dropped.
+- **A byte-order mark**, without which Excel and Numbers mangle accented park names.
+- **Timestamps written `2026-07-30 12:06:21`** rather than ISO's `T` form, which
+  spreadsheets generally fail to recognise as a date.

@@ -137,4 +137,60 @@
   });
 
   showStatus();
+
+  // --- exporting the hunter QSO log ------------------------------------------
+  //
+  // Roughly 230 requests, so it runs over a port and reports progress rather than
+  // sitting silent for a minute. The worker does the fetching - it owns network access -
+  // and hands back finished CSV text; the download itself happens here, which avoids
+  // needing the "downloads" permission at all.
+
+  const exportBtn = document.getElementById('export_log');
+  const exportStatus = document.getElementById('export_status');
+
+  function saveCsv(text, filename) {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    // Revoked on the next turn: revoking immediately can cancel the download in flight.
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  }
+
+  exportBtn.addEventListener('click', () => {
+    exportBtn.disabled = true;
+    exportStatus.textContent = ' Starting…';
+
+    const port = chrome.runtime.connect({ name: 'exportHunterLog' });
+    const finish = text => { exportBtn.disabled = false; exportStatus.textContent = ' ' + text; };
+
+    port.onMessage.addListener(msg => {
+      switch (msg.state) {
+        case 'progress':
+          exportStatus.textContent =
+            ` ${msg.fetched.toLocaleString()} of ${msg.total.toLocaleString()} contacts…`;
+          break;
+        case 'done': {
+          const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+          saveCsv(msg.csv, `hunter-log-${msg.callsign}-${stamp}.csv`);
+          finish(`Downloaded ${msg.count.toLocaleString()} contacts.`);
+          port.disconnect();
+          break;
+        }
+        case 'empty':      finish('Your hunter log is empty.'); port.disconnect(); break;
+        case 'signed-out': finish('No session found. Open pota.app in a tab, signed in, then try again.'); port.disconnect(); break;
+        case 'expired':    finish('Your pota.app session expired. Reload a pota.app tab and try again.'); port.disconnect(); break;
+        default:           finish(`Failed: ${msg.error || 'unknown error'}`); port.disconnect(); break;
+      }
+    });
+
+    // The worker can be evicted mid-export; without this the button would stay disabled
+    // and the page would sit there claiming to be working.
+    port.onDisconnect.addListener(() => {
+      if (exportBtn.disabled) finish('Interrupted — try again.');
+    });
+  });
 })();

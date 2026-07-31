@@ -36,6 +36,17 @@
   </fieldset>
 
   <fieldset>
+    <legend>Export</legend>
+    <p class="hint" style="margin:0 0 10px">Downloads your complete hunter QSO log as a
+      CSV file — one row per contact. Fetched fresh each time and never stored by the
+      extension. Needs a pota.app tab open and signed in.</p>
+    <button id="export_log" type="button">Download hunter QSO log (CSV)</button>
+    <span id="export_status" class="hint" style="display:inline"></span>
+    <p class="hint" style="margin:8px 0 0">Your hunted-parks and activated-parks lists are
+      already downloadable from pota.app itself, so they are not duplicated here.</p>
+  </fieldset>
+
+  <fieldset>
     <legend>Have I worked it?</legend>
     <p class="hint" style="margin:0 0 4px">Uses your existing pota.app sign-in. Nothing to enter here — if you are signed out these simply do not appear.</p>
 
@@ -138,6 +149,7 @@
   <p id="saved">Saved.</p>
 
   <script src="lib/settings.js"></script>
+  <script src="lib/csv.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -243,6 +243,73 @@ section('logqso: a row that changed identity must not be logged (FR-5.10)');
   check('row now shows another park', verify({ activator: 'K5KHK', reference: 'US-9999' }, spot), false);
 }
 
+// ---------------------------------------------------------------- csv
+load('../src/lib/csv.js');
+const CSV = self.PHH_CSV;
+
+section('csv: field escaping');
+check('plain value untouched', CSV.cell('US-0143'), 'US-0143');
+check('comma forces quoting', CSV.cell('Three Rivers, P.E.I.'), '"Three Rivers, P.E.I."');
+// The one that matters: JSON escaping would emit \" here and split the column in a
+// spreadsheet. Nothing in the current data triggers it, but a park could.
+check('a double quote is doubled, not backslashed',
+  CSV.cell('The "Big Woods" Preserve'), '"The ""Big Woods"" Preserve"');
+check('newline', CSV.cell('a\nb'), '"a\nb"');
+check('leading space preserved', CSV.cell(' x'), '" x"');
+check('null', CSV.cell(null), '');
+check('undefined', CSV.cell(undefined), '');
+check('zero is not blank', CSV.cell(0), '0');
+check('false is not blank', CSV.cell(false), 'false');
+
+section('csv: columns are the union of all rows');
+// Taking columns from the first row alone would silently drop a field only later rows
+// carry.
+check('a later row contributes a column', CSV.columnsOf([{ a: 1, b: 2 }, { a: 3, c: 4 }]), ['a', 'b', 'c']);
+check('no duplicates', CSV.columnsOf([{ a: 1 }, { a: 2 }]), ['a']);
+
+section('csv: whole file');
+check('header and rows, CRLF separated', CSV.toCsv([{ a: 1, b: 'x' }, { a: 2, b: 'y,z' }]),
+  'a,b\r\n1,x\r\n2,"y,z"');
+check('a row missing a field gets an empty cell', CSV.toCsv([{ a: 1, b: 2 }, { a: 3 }]), 'a,b\r\n1,2\r\n3,');
+// Deriving columns from the first row alone would drop `c` here entirely - silent data
+// loss in an export, which is the worst kind.
+check('a field only later rows carry still gets a column',
+  CSV.toCsv([{ a: 1 }, { a: 2, c: 9 }]), 'a,c\r\n1,\r\n2,9');
+check('no rows', CSV.toCsv([]), '');
+// Excel and Numbers need it to read the file as UTF-8; without it accented park names
+// arrive mangled.
+check('BOM is U+FEFF', CSV.BOM.charCodeAt(0), 0xFEFF);
+
+section('csv: survives a strict RFC 4180 parser');
+{
+  const rows = [
+    { ref: 'US-0143', park: 'Alaska Maritime National Wildlife Refuge', qsos: 1 },
+    { ref: 'CA-0011', park: 'Jean-Pierre Roma at Three Rivers, P.E.I. National Historic Site', qsos: 3 },
+    { ref: 'US-9999', park: 'The "Big Woods" Preserve', qsos: 2 }
+  ];
+  const parse = text => {
+    const out = []; let row = [], field = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
+        else if (c === '"') quoted = false;
+        else field += c;
+      } else if (c === '"') quoted = true;
+      else if (c === ',') { row.push(field); field = ''; }
+      else if (c === '\r' && text[i + 1] === '\n') { row.push(field); out.push(row); row = []; field = ''; i++; }
+      else field += c;
+    }
+    if (field || row.length) { row.push(field); out.push(row); }
+    return out;
+  };
+  const back = parse(CSV.toCsv(rows));
+  check('header', back[0], ['ref', 'park', 'qsos']);
+  check('a name containing a comma survives', back[2][1], rows[1].park);
+  check('a name containing quotes survives', back[3][1], rows[2].park);
+  check('row count', back.length, 4);
+}
+
 // ---------------------------------------------------------------- qsy
 load('../src/lib/qsy.js');
 const QS = self.PHH_QSY;

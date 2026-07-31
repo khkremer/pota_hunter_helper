@@ -8,11 +8,12 @@
 // note above readToken for why the cookie store is not used.
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
-              'lib/logqso.js', 'lib/qsy.js');
+              'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
 const HUNTED_LOCATIONS_URL = 'https://api.pota.app/user/award/progress/hunter/allrefs';
+const LOGBOOK_URL = 'https://api.pota.app/user/logbook';
 
 // The site polls at roughly this cadence; going faster would gain nothing and cost the
 // API (DR-3.5). Best-effort only - MV3 may evict the worker at any time.
@@ -204,6 +205,69 @@ async function pingProxy() {
   const settings = await self.PHH_SETTINGS.load();
   return callProxy(self.PHH_LOGQSO.pingUrl(settings));
 }
+
+// --- exporting the hunter log ------------------------------------------------
+
+// Page size the API honours: asking for 500 returns 100 regardless.
+const LOG_PAGE_SIZE = 100;
+// Fetched in small batches. Sequential would take minutes over ~230 pages; all at once
+// would be inconsiderate to an undocumented API (DR-3.5).
+const LOG_BATCH = 10;
+
+// Streamed over a port rather than returned from a message, so the ~230 requests can
+// report progress. The result is handed back and discarded - never cached. The logbook
+// is ~11.7 MB and DR-3.2 exists to keep it out of storage; exporting is not caching.
+async function exportHunterLog(port) {
+  const say = msg => { try { port.postMessage(msg); } catch { /* page closed */ } };
+
+  const page = (n, token) => fetchAuthed(
+    `${LOGBOOK_URL}?hunterOnly=1&page=${n}&size=${LOG_PAGE_SIZE}`, token);
+
+  try {
+    // Re-read before every batch. The token lasts an hour and the site renews it in
+    // place, so picking it up afresh makes expiry during a long export a non-issue
+    // rather than something to detect and recover from.
+    let { token } = await readToken(null);
+    if (!token) return say({ state: 'signed-out' });
+
+    const first = await page(1, token);
+    const total = first.count || 0;
+    if (!total) return say({ state: 'empty' });
+
+    let rows = first.entries || [];
+    const pages = Math.ceil(total / LOG_PAGE_SIZE);
+    say({ state: 'progress', fetched: rows.length, total });
+
+    for (let p = 2; p <= pages; p += LOG_BATCH) {
+      ({ token } = await readToken(null));
+      if (!token) return say({ state: 'expired' });
+
+      const batch = [];
+      for (let q = p; q < p + LOG_BATCH && q <= pages; q++) batch.push(page(q, token));
+      for (const result of await Promise.all(batch)) rows = rows.concat(result.entries || []);
+      say({ state: 'progress', fetched: rows.length, total });
+    }
+
+    // ISO 8601 keeps the T; spreadsheets generally do not recognise it as a timestamp.
+    for (const r of rows) {
+      if (typeof r.qsoDateTime === 'string') r.qsoDateTime = r.qsoDateTime.replace('T', ' ');
+    }
+
+    const callsign = self.PHH_JWT.decodePayload(token)?.['pota:callsign'] || 'log';
+    say({
+      state: 'done',
+      count: rows.length,
+      callsign,
+      csv: self.PHH_CSV.BOM + self.PHH_CSV.toCsv(rows)
+    });
+  } catch (err) {
+    say({ state: err.auth ? 'expired' : 'error', error: String(err.message || err) });
+  }
+}
+
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name === 'exportHunterLog') exportHunterLog(port);
+});
 
 // --- messaging ---------------------------------------------------------------
 
