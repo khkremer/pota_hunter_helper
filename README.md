@@ -55,6 +55,10 @@ and tunes your radio via hamlib's `rigctl`.
 Both are **off until you configure them**, and Chrome asks permission for that one
 address when you switch either on.
 
+If the connector is not running, `LOG` and `QSY` appear struck through and do nothing,
+with the reason in their tooltip — they do not look available and then fail. `QSY` is
+disabled on its own when the connector is running but has no radio configured.
+
 **LOG** opens a form pre-filled from the spot: reports defaulted by mode, transmit power
 remembered from your last contact, and the comment prefixed with the park. The frequency
 and mode are editable, because both are chosen by whoever posted the spot and both are

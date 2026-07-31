@@ -138,6 +138,13 @@ the same connector but read it differently. This was a bug once — the interpre
 hardcoded, and a correctly tuned radio was reported as a failure — so the argument is now
 required rather than defaulted.
 
+**The connector's availability is polled, not assumed.** It is a separate program on the
+operator's machine and can be stopped, crash, or be restarted at any moment, so its health
+is checked every half minute and after any failed action. `LOG` and `QSY` are disabled
+while it is down — struck through, with the reason in the tooltip — rather than left
+looking available and failing when pressed. `QSY` is disabled independently when a
+connector is up but reports no radio, which is a normal configuration.
+
 **Compatibility lives in the connector, not here.** It may serve older routes for other
 clients; this extension speaks only v1, which halves what has to be tested.
 

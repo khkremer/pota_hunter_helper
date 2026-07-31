@@ -174,6 +174,7 @@ async function logQso(msg) {
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
   const result = await callProxy(built.url, self.PHH_CONNECTOR.interpretQso, built.body);
+  if (result.state === 'unreachable' || result.state === 'too-old') checkConnector({ force: true });
   // Remember the power for the next contact, but only once one has actually been made.
   if (result.state === 'logged' && String(msg.input.txPower || '').trim()) {
     await self.PHH_SETTINGS.save({ lastTxPower: String(msg.input.txPower).trim() });
@@ -189,6 +190,7 @@ async function qsy(msg) {
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
   const result = await callProxy(built.url, self.PHH_CONNECTOR.interpretQsy, built.body);
+  if (result.state === 'unreachable' || result.state === 'too-old') checkConnector({ force: true });
   // Echo what was actually asked for, so a wrong outcome can be traced to the request
   // rather than guessed at.
   return { hz: built.body.frequencyHz, mode: built.body.mode, band: built.band, ...result };
@@ -199,6 +201,31 @@ async function qsy(msg) {
 async function pingProxy() {
   const settings = await self.PHH_SETTINGS.load();
   return callProxy(self.PHH_CONNECTOR.healthUrl(settings), self.PHH_CONNECTOR.interpretHealth);
+}
+
+// --- is the connector there? -------------------------------------------------
+//
+// Polled so the controls can be disabled while it is down, rather than looking
+// available and failing when pressed. A connector is a separate program on the
+// operator's machine: it can be stopped, crash, or be restarted at any moment.
+
+const CONNECTOR_TTL_MS = 30_000;
+let connectorStatus = { state: 'unknown', at: 0 };
+
+async function checkConnector({ force = false } = {}) {
+  const settings = await self.PHH_SETTINGS.load();
+
+  // Nothing to check, and no reason to knock on a port every half minute.
+  if (!settings.enableLogging && !settings.enableQsy) {
+    connectorStatus = { state: 'off', at: Date.now() };
+    return connectorStatus;
+  }
+  if (!force && Date.now() - connectorStatus.at < CONNECTOR_TTL_MS) return connectorStatus;
+
+  const health = await callProxy(self.PHH_CONNECTOR.healthUrl(settings),
+                                 self.PHH_CONNECTOR.interpretHealth);
+  connectorStatus = { ...health, at: Date.now() };
+  return connectorStatus;
 }
 
 // --- exporting the hunter log ------------------------------------------------
@@ -272,7 +299,8 @@ const handlers = {
             .then(data => ({ ok: true, data })),
   logQso: msg => logQso(msg).then(result => ({ ok: true, result })),
   qsy: msg => qsy(msg).then(result => ({ ok: true, result })),
-  pingProxy: () => pingProxy().then(result => ({ ok: true, result }))
+  pingProxy: () => pingProxy().then(result => ({ ok: true, result })),
+  connector: msg => checkConnector({ force: !!msg.force }).then(status => ({ ok: true, status }))
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

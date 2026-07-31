@@ -33,6 +33,12 @@
   // claiming nothing (DR-2.1).
   let hunted = null;             // { state, parks:Set, locations:Set }
 
+  // Whether the local connector is answering, and what it says it can do. A connector
+  // is a separate program on the operator's machine and can stop at any moment, so the
+  // controls that need it are disabled while it is down rather than left looking
+  // available and failing when pressed.
+  let connector = { state: 'unknown' };
+
   // Set once the extension context is gone; everything then becomes a no-op.
   let dead = false;
   const timers = [];
@@ -216,11 +222,19 @@
 
     if (settings.enableQsy) {
       const q = document.createElement('button');
-      q.className = 'phh-chip phh-qsy' + (band ? '' : ' phh-warn');
+      // Unavailable when the connector is down, and also when it is up but reports no
+      // radio - a connector configured for logging only is a normal arrangement, and
+      // offering a control that cannot work is worse than not offering it.
+      const noRig = connector.state === 'ok' && !(connector.capabilities || []).includes('qsy');
+      const off = connector.state !== 'ok' || noRig;
+      q.className = 'phh-chip phh-qsy' + (band || off ? '' : ' phh-warn');
       q.textContent = 'QSY';
-      q.title = band
-        ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
-        : `${spot.frequency} kHz is in no amateur band — probably mistyped. Tuning there anyway is up to you.`;
+      q.disabled = off;
+      q.title = off
+        ? (noRig ? 'Your connector has no radio configured.' : connectorReason())
+        : band
+          ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
+          : `${spot.frequency} kHz is in no amateur band — probably mistyped. Tuning there anyway is up to you.`;
       q.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -233,7 +247,10 @@
       const b = document.createElement('button');
       b.className = 'phh-chip phh-log';
       b.textContent = 'LOG';
-      b.title = `Log a contact with ${spot.activator} at ${spot.reference}`;
+      b.disabled = connector.state !== 'ok';
+      b.title = b.disabled
+        ? connectorReason()
+        : `Log a contact with ${spot.activator} at ${spot.reference}`;
       // The spot id is carried on the control, so submitting can check the row still
       // means what it meant when the button was drawn.
       b.dataset.phhSpotId = String(spot.spotId);
@@ -456,6 +473,18 @@
     }, cls === 'ok' ? 900 : 2500);
   }
 
+  // Each of these needs something different, so they are not collapsed into
+  // "unavailable".
+  function connectorReason() {
+    switch (connector.state) {
+      case 'unreachable': return 'Your connector is not running.';
+      case 'too-old': return 'Your connector is too old for this extension — update it.';
+      case 'off': return 'Switched off in the extension options.';
+      case 'unknown': return 'Checking whether your connector is running…';
+      default: return `Your connector answered with an error: ${connector.text || 'unknown'}`;
+    }
+  }
+
   function schedule() {
     if (pending) return;
     pending = true;
@@ -534,6 +563,17 @@
     return { token: null, source: null };
   }
 
+  function requestConnector() {
+    ask({ type: 'connector' }).then(res => {
+      if (!res?.ok) return;
+      const before = connector.state + (connector.capabilities || []).join();
+      connector = res.status;
+      const after = connector.state + (connector.capabilities || []).join();
+      // Only redraw when something actually changed - this runs every half minute.
+      if (before !== after) { settingsGen++; schedule(); }
+    });
+  }
+
   function requestHunted() {
     // Sent every time rather than cached here: the site renews the token in place, so
     // reading it fresh is what keeps the session current without a refresh flow.
@@ -595,6 +635,11 @@
   // Preferences take effect on any open spot list without a reload (FR-9.1).
   self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; schedule(); });
   self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; schedule(); });
+
+  requestConnector();
+  // Half a minute: a connector can be stopped or restarted at any time, and the check
+  // is a request to localhost.
+  timers.push(setInterval(requestConnector, 30_000));
 
   requestHunted();
   // Retried periodically: the session may begin, expire, or renew while the page is

@@ -181,7 +181,18 @@ button.phh-qsy {
      shuffle everything to its right. */
   min-width: 3.6em;
 }
-button.phh-qsy:disabled { opacity: .6; cursor: default; }
+/* Disabled because the connector is not answering, or has no radio. Struck through as
+   well as dimmed, so it does not merely look like a low-contrast theme, and the reason
+   is in the tooltip. */
+button.phh-log:disabled,
+button.phh-qsy:disabled {
+  opacity: .45;
+  cursor: default;
+  text-decoration: line-through;
+  border-style: dotted;
+}
+button.phh-log:disabled:hover,
+button.phh-qsy:disabled:hover { background: transparent; }
 
 /* A frequency in no amateur band. Tuning there is still allowed - it is the user's
    radio - but it is marked by shape as well as colour rather than acted on silently. */
