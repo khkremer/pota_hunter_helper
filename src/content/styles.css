@@ -112,7 +112,11 @@ button.phh-log {
   background: transparent;
   color: inherit;
 }
-button.phh-log:hover { background: currentColor; filter: invert(1); }
+/* A neutral wash, rather than inverting. `background: currentColor` fills the control
+   with its own text colour - a solid block with the label invisible inside it - and
+   inverting that just flips the block's colour, landing on near-white over a light page.
+   A translucent grey reads correctly against either theme and leaves the text alone. */
+button.phh-log:hover { background: rgba(127, 127, 127, .22); opacity: 1; }
 
 /* Anchored to the body, not the row: rows are reused and repopulated while the form
    is open, so a panel parented to one would be destroyed mid-edit. */
@@ -173,7 +177,7 @@ button.phh-qsy {
   color: inherit;
   min-width: 3.6em;
 }
-button.phh-qsy:hover:not(:disabled) { background: currentColor; filter: invert(1); }
+button.phh-qsy:hover:not(:disabled) { background: rgba(127, 127, 127, .22); opacity: 1; }
 button.phh-qsy:disabled { opacity: .6; cursor: default; }
 
 /* A frequency in no amateur band. Tuning there is still allowed - it is the user's
@@ -181,5 +185,5 @@ button.phh-qsy:disabled { opacity: .6; cursor: default; }
 button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
 @media (prefers-color-scheme: dark) { button.phh-qsy.phh-warn { color: #f2b8b5; } }
 
-.phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; filter: none !important; }
-.phh-flash-bad { background: #b3261e !important; color: #fff !important; filter: none !important; }
+.phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; }
+.phh-flash-bad { background: #b3261e !important; color: #fff !important; }
