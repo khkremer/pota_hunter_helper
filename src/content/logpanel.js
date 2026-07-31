@@ -73,7 +73,9 @@
     rows.append(rstS.wrap, rstR.wrap, freq.wrap, pwr.wrap);
     panel.append(rows);
 
-    const comment = field('Comment', '', { size: 24 });
+    const comment = field('Comment',
+      settings.prefillParkComment ? self.PHH_LOGQSO.parkComment(spot) : '',
+      { size: 24 });
     comment.wrap.classList.add('phh-field-wide');
     panel.append(comment.wrap);
 

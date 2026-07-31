@@ -208,7 +208,9 @@ Off until you configure it in the options, and Chrome asks permission for that o
 address when you switch it on. Nothing is sent anywhere else.
 
 Pressing **LOG** on a spot opens a form pre-filled from the spot: reports defaulted by
-mode, transmit power remembered from your last contact, and **the frequency editable**.
+mode, transmit power remembered from your last contact, the comment prefixed with the
+park — `[POTA US-11613 US-MA Black Brook Wildlife Management Area]`, listing every
+region for a park that spans several — and **the frequency editable**.
 That last one is deliberate — the spotted frequency is typed by whoever posted the spot
 and drifts on automatic re-spots, so it must never reach a permanent log entry without
 having been seen.

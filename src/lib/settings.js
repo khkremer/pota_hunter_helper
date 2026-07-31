@@ -34,6 +34,8 @@
     proxyProto: 'http',
     proxyHost: 'localhost',
     proxyPort: '8073',
+    // Prefill the comment with the park's reference, region and name.
+    prefillParkComment: true,
     // Remembered between contacts, since it rarely changes within a session (FR-5.4).
     lastTxPower: ''
   };

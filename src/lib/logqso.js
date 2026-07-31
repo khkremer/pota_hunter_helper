@@ -13,6 +13,23 @@
   const PHONE = /^(SSB|USB|LSB|AM|FM|PHONE)$/i;
   const defaultRst = mode => (PHONE.test(String(mode || '')) ? '59' : '599');
 
+  // Comment prefix identifying the park: "[POTA US-11613 US-MA Black Brook Wildlife
+  // Management Area] ", with a trailing space so anything the user types follows on.
+  //
+  // Regions are space-separated rather than comma-joined, because a park spanning state
+  // lines carries all of them and they read better apart: "US-AL US-MS US-TN".
+  //
+  // Every part is optional - a spot missing a name or a region still produces a sensible
+  // prefix rather than stray separators.
+  function parkComment(spot) {
+    if (!spot?.reference) return '';
+    const regions = String(spot.locationDesc || '').split(',').map(s => s.trim()).filter(Boolean);
+    const name = String(spot.name || spot.parkName || '').trim();
+    const parts = ['POTA', String(spot.reference).toUpperCase(), ...regions];
+    if (name) parts.push(name);
+    return `[${parts.join(' ')}] `;
+  }
+
   // ADIF wants UTC, always: QSO_DATE as YYYYMMDD and TIME_ON as HHMMSS. Taken at the
   // moment of logging rather than when the form opened (FR-5.2).
   function utcStamp(now = new Date()) {
@@ -92,6 +109,6 @@
   }
 
   self.PHH_LOGQSO = {
-    defaultRst, utcStamp, khzToMhz, validate, buildLogRequest, proxyBase, pingUrl, interpret
+    defaultRst, parkComment, utcStamp, khzToMhz, validate, buildLogRequest, proxyBase, pingUrl, interpret
   };
 })();

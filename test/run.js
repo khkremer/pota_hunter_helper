@@ -136,6 +136,33 @@ for (const [mode, want] of [['SSB','59'],['USB','59'],['LSB','59'],['FM','59'],
                             ['CW','599'],['FT8','599'],['RTTY','599'],['','599']])
   check(`${mode || '(blank)'} -> ${want}`, LQ.defaultRst(mode), want);
 
+section('logqso: park comment prefix');
+check('reference, region, name',
+  LQ.parkComment({ reference: 'US-11613', locationDesc: 'US-MA', name: 'Black Brook Wildlife Management Area' }),
+  '[POTA US-11613 US-MA Black Brook Wildlife Management Area] ');
+// A park spanning state lines carries all of them; space-separated reads better than
+// the comma-joined form the feed uses.
+check('several regions listed separately',
+  LQ.parkComment({ reference: 'US-4558', locationDesc: 'US-CO,US-ID,US-MT', name: 'Continental Divide NST' }),
+  '[POTA US-4558 US-CO US-ID US-MT Continental Divide NST] ');
+check('falls back to parkName',
+  LQ.parkComment({ reference: 'US-1', locationDesc: 'US-NY', parkName: 'Fallback Park' }),
+  '[POTA US-1 US-NY Fallback Park] ');
+// Missing parts must not leave stray separators behind.
+check('no name', LQ.parkComment({ reference: 'US-1', locationDesc: 'US-NY' }), '[POTA US-1 US-NY] ');
+check('no region', LQ.parkComment({ reference: 'US-1', name: 'Somewhere' }), '[POTA US-1 Somewhere] ');
+check('reference only', LQ.parkComment({ reference: 'US-1' }), '[POTA US-1] ');
+check('no reference at all yields nothing', LQ.parkComment({ locationDesc: 'US-NY' }), '');
+check('undefined spot', LQ.parkComment(undefined), '');
+// The trailing space is a typing affordance; it must not survive into the log entry.
+{
+  const spot = { activator: 'K5KHK', reference: 'US-1', frequency: '14032.4', mode: 'CW', locationDesc: 'US-NY', name: 'P' };
+  const u = new URL(LQ.buildLogRequest(spot,
+    { rstSent: '599', rstRcvd: '599', comment: LQ.parkComment(spot) },
+    { proxyHost: 'localhost', proxyPort: 8073 }).url);
+  check('trailing space trimmed on send', u.searchParams.get('COMMENT'), '[POTA US-1 US-NY P]');
+}
+
 section('logqso: kHz -> MHz, never rounded');
 // Six decimals of kHz is nine of MHz. Rounding here would corrupt microwave entries
 // in a permanent log record.
