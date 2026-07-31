@@ -39,6 +39,12 @@ Any state keyed on the stable pair must expire when the activation does — roug
 minutes after its last spot — or a dismissal will silently suppress the *next* activation
 of that park by the same operator, weeks later.
 
+**Anything that outlives a single pass must use the stable pair.** The log form is the
+clearest case: it sits open while the feed refreshes underneath, and the activation it
+refers to is re-spotted every few minutes. Keyed on `spotId` it reported "that spot has
+expired from the feed" for a station plainly still on the air — the mistake this section
+exists to prevent, made anyway.
+
 ## Layout
 
 Both of the site's layouts are handled by adapters in `src/content/adapters.js`, the only

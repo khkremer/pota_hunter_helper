@@ -48,6 +48,8 @@
   const stats = { passes: 0, deferred: 0, annotated: 0, skipped: 0, unmatched: 0, mismatched: 0 };
 
   const key = (activator, reference) => `${activator}|${reference}`;
+  const keyOf = spot => ({ activator: String(spot.activator).toUpperCase(),
+                           reference: String(spot.reference).toUpperCase() });
 
   function snapshot() {
     return {
@@ -238,7 +240,7 @@
       q.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
-        qsyTo(row, spot.spotId, q);
+        qsyTo(row, keyOf(spot), q);
       });
       el.append(q);
     }
@@ -251,13 +253,13 @@
       b.title = b.disabled
         ? connectorReason()
         : `Log a contact with ${spot.activator} at ${spot.reference}`;
-      // The spot id is carried on the control, so submitting can check the row still
-      // means what it meant when the button was drawn.
-      b.dataset.phhSpotId = String(spot.spotId);
+      // The stable key travels with the control, so submitting can confirm the row
+      // still means what it meant when the button was drawn.
+      b.dataset.phhKey = `${spot.activator}|${spot.reference}`.toUpperCase();
       b.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
-        openLogFor(row, spot.spotId, b);
+        openLogFor(row, keyOf(spot), b);
       });
       el.append(b);
     }
@@ -370,41 +372,52 @@
     }
   }
 
-  // Looks up a spot in the current feed by id.
-  const spotById = id => lastSpots.find(s => s.spotId === id) || null;
+  // Looks up the current feed record for an activation.
+  //
+  // Keyed on activator + reference, NOT spotId. spotId reflects the most recent spot for
+  // an activation and changes every time anyone re-spots it - which for an RBN-fed CW
+  // station is every few minutes. It identifies a record within one fetch; it does not
+  // survive between them.
+  const spotByKey = (activator, reference) =>
+    lastSpots.find(s => String(s.activator).toUpperCase() === activator
+                     && String(s.reference).toUpperCase() === reference) || null;
 
-  // Re-reads the row and confirms it still describes the same activation.
+  // Confirms the row still describes the activation the control was drawn for, and
+  // returns the CURRENT feed record for it.
   //
   // This is the whole of FR-5.10. Rows are reused and repopulated continuously, so a
   // LOG button drawn for one activation can, seconds later, be sitting on a row showing
-  // another. Trusting the button's own id would log a contact with the wrong station -
-  // a permanent wrong entry in an awards submission, and the exact failure the original
-  // extension shipped.
-  function verifyRow(row, spotId) {
-    const spot = spotById(spotId);
-    if (!spot) return { ok: false, why: 'That spot has expired from the feed. Reopen it from the list.' };
+  // another - and logging that would put a wrong contact in an awards submission.
+  //
+  // The row is checked first, because that is the dangerous case. A missing feed record
+  // only means the activation has ended, which is a different and far less alarming
+  // thing.
+  function verifyRow(row, want) {
     const got = bound?.adapter.extract(row);
     if (!got) return { ok: false, why: 'That row is no longer readable. Reopen it from the list.' };
-    const same = got.activator === String(spot.activator).toUpperCase()
-              && got.reference === String(spot.reference).toUpperCase();
-    if (!same) {
+    if (got.activator !== want.activator || got.reference !== want.reference) {
       return {
         ok: false,
         why: `That row now shows ${got.activator} at ${got.reference}, not ` +
-             `${spot.activator} at ${spot.reference}. Nothing was logged — reopen it from the list.`
+             `${want.activator} at ${want.reference}. Nothing was logged — reopen it from the list.`
       };
+    }
+    const spot = spotByKey(want.activator, want.reference);
+    if (!spot) {
+      return { ok: false, why: `${want.activator} at ${want.reference} has dropped off the ` +
+                               `spot list — the activation ended. Nothing was logged.` };
     }
     return { ok: true, spot };
   }
 
-  function openLogFor(row, spotId, anchor) {
-    const check = verifyRow(row, spotId);
+  function openLogFor(row, want, anchor) {
+    const check = verifyRow(row, want);
     if (!check.ok) { console.warn('[PHH]', check.why); return; }
 
     self.PHH_LOGPANEL.open(check.spot, settings, async input => {
       // Checked again at submit time, not just at open: the form may have sat on
       // screen for minutes while the list churned underneath it.
-      const now = verifyRow(row, spotId);
+      const now = verifyRow(row, want);
       if (!now.ok) return { state: 'changed', text: now.why };
 
       // The user may have corrected the spotted frequency or mode; theirs wins, since
@@ -422,8 +435,8 @@
 
   // Tuning is one click, so the outcome has to report itself. The control briefly
   // carries the result rather than opening a dialog for it.
-  async function qsyTo(row, spotId, button) {
-    const check = verifyRow(row, spotId);
+  async function qsyTo(row, want, button) {
+    const check = verifyRow(row, want);
     if (!check.ok) { flashButton(button, 'bad', '?', check.why); return; }
 
     const original = button.textContent;

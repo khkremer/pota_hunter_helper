@@ -172,16 +172,48 @@ section('logqso: reports follow a corrected mode');
   check('supplying a mode where there was none', follow('', 'SSB', '599', '599'), ['59', '59']);
 }
 
-section('logqso: a row that changed identity must not be logged (FR-5.10)');
+section('acting on a spot: identity must survive a re-spot, but not a row change');
 {
-  // Rows are reused and repopulated continuously, so a LOG button drawn for one
-  // activation can end up on a row showing another. This is the check that catches it.
-  const verify = (rowNow, spot) =>
-    rowNow.activator === spot.activator.toUpperCase() && rowNow.reference === spot.reference.toUpperCase();
-  const spot = { activator: 'K5KHK', reference: 'US-1234' };
-  check('unchanged row passes', verify({ activator: 'K5KHK', reference: 'US-1234' }, spot), true);
-  check('row now shows another operator', verify({ activator: 'W1AW', reference: 'US-1234' }, spot), false);
-  check('row now shows another park', verify({ activator: 'K5KHK', reference: 'US-9999' }, spot), false);
+  // The rule the LOG and QSY controls apply. Keyed on activator + reference, never on
+  // spotId: spotId names the most recent SPOT for an activation and changes every time
+  // anyone re-spots it, which for an RBN-fed CW station is every few minutes. A log
+  // form open for a minute spans several feed refreshes.
+  const keyOf = s => ({ activator: s.activator.toUpperCase(), reference: s.reference.toUpperCase() });
+  const verify = (feed, rowNow, want) => {
+    if (rowNow.activator !== want.activator || rowNow.reference !== want.reference) return 'row-changed';
+    const spot = feed.find(s => s.activator.toUpperCase() === want.activator
+                             && s.reference.toUpperCase() === want.reference);
+    return spot ? 'ok' : 'ended';
+  };
+
+  const want = keyOf({ activator: 'K5KHK', reference: 'US-1234' });
+  const row = { activator: 'K5KHK', reference: 'US-1234' };
+
+  // The regression: the same activation, re-spotted, carries a NEW spotId. Keying on it
+  // reported "that spot has expired from the feed" for a station plainly still on the air.
+  check('re-spotted, so a new spotId — still the same activation',
+    verify([{ spotId: 999, activator: 'K5KHK', reference: 'US-1234' }], row, want), 'ok');
+  check('unchanged',
+    verify([{ spotId: 1, activator: 'K5KHK', reference: 'US-1234' }], row, want), 'ok');
+
+  // The dangerous case, and the reason any of this exists: the row was repopulated with
+  // a different activation while the form sat open.
+  check('the row now shows another operator',
+    verify([{ spotId: 1, activator: 'K5KHK', reference: 'US-1234' }],
+           { activator: 'W1AW', reference: 'US-1234' }, want), 'row-changed');
+  check('the row now shows another park',
+    verify([{ spotId: 1, activator: 'K5KHK', reference: 'US-1234' }],
+           { activator: 'K5KHK', reference: 'US-9999' }, want), 'row-changed');
+
+  // Genuinely gone: no spot for that activation at all, which means it ended rather
+  // than that it was re-spotted.
+  check('the activation ended',
+    verify([{ spotId: 1, activator: 'W1AW', reference: 'US-0001' }], row, want), 'ended');
+
+  // The row is checked before the feed, because a changed row is the dangerous case and
+  // deserves the accurate message.
+  check('a changed row is reported as such, not as "ended"',
+    verify([], { activator: 'W1AW', reference: 'US-1234' }, want), 'row-changed');
 }
 
 // ---------------------------------------------------------------- csv
