@@ -214,6 +214,22 @@
         `Reverse Beacon report via ${spot.spotter}`));
     }
 
+    if (settings.enableLogging) {
+      const b = document.createElement('button');
+      b.className = 'phh-chip phh-log';
+      b.textContent = 'LOG';
+      b.title = `Log a contact with ${spot.activator} at ${spot.reference}`;
+      // The spot id is carried on the control, so submitting can check the row still
+      // means what it meant when the button was drawn.
+      b.dataset.phhSpotId = String(spot.spotId);
+      b.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openLogFor(row, spot.spotId, b);
+      });
+      el.append(b);
+    }
+
     if (settings.linkQrz) {
       el.append(lookupLink('QRZ', `https://www.qrz.com/db/${encodeURIComponent(spot.activator)}`,
         `Callbook entry for ${spot.activator}`));
@@ -320,6 +336,51 @@
     } finally {
       observe();
     }
+  }
+
+  // Looks up a spot in the current feed by id.
+  const spotById = id => lastSpots.find(s => s.spotId === id) || null;
+
+  // Re-reads the row and confirms it still describes the same activation.
+  //
+  // This is the whole of FR-5.10. Rows are reused and repopulated continuously, so a
+  // LOG button drawn for one activation can, seconds later, be sitting on a row showing
+  // another. Trusting the button's own id would log a contact with the wrong station -
+  // a permanent wrong entry in an awards submission, and the exact failure the original
+  // extension shipped.
+  function verifyRow(row, spotId) {
+    const spot = spotById(spotId);
+    if (!spot) return { ok: false, why: 'That spot has expired from the feed. Reopen it from the list.' };
+    const got = bound?.adapter.extract(row);
+    if (!got) return { ok: false, why: 'That row is no longer readable. Reopen it from the list.' };
+    const same = got.activator === String(spot.activator).toUpperCase()
+              && got.reference === String(spot.reference).toUpperCase();
+    if (!same) {
+      return {
+        ok: false,
+        why: `That row now shows ${got.activator} at ${got.reference}, not ` +
+             `${spot.activator} at ${spot.reference}. Nothing was logged — reopen it from the list.`
+      };
+    }
+    return { ok: true, spot };
+  }
+
+  function openLogFor(row, spotId, anchor) {
+    const check = verifyRow(row, spotId);
+    if (!check.ok) { console.warn('[PHH]', check.why); return; }
+
+    self.PHH_LOGPANEL.open(check.spot, settings, async input => {
+      // Checked again at submit time, not just at open: the form may have sat on
+      // screen for minutes while the list churned underneath it.
+      const now = verifyRow(row, spotId);
+      if (!now.ok) return { state: 'changed', text: now.why };
+
+      // The user may have corrected the spotted frequency; theirs wins (DR-5.5).
+      const spot = { ...now.spot, frequency: input.frequency || now.spot.frequency };
+      const res = await ask({ type: 'logQso', spot, input });
+      if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
+      return { ...res.result, where: PHH_LOGQSO.proxyBase(settings) };
+    }, anchor);
   }
 
   function schedule() {

@@ -91,3 +91,63 @@ td.phh-cell {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* --- log button and panel ------------------------------------------------- */
+
+button.phh-log {
+  cursor: pointer;
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  padding: 0 6px;
+  background: transparent;
+  color: inherit;
+}
+button.phh-log:hover { background: currentColor; filter: invert(1); }
+
+/* Anchored to the body, not the row: rows are reused and repopulated while the form
+   is open, so a panel parented to one would be destroyed mid-edit. */
+.phh-panel {
+  position: fixed;
+  z-index: 2147483000;
+  min-width: 320px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(128, 128, 128, .4);
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.phh-panel-title { font-weight: 700; font-size: 14px; }
+.phh-panel-sub { opacity: .7; font-size: 12px; margin-bottom: 10px; }
+
+.phh-panel-grid { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.phh-field { display: inline-flex; align-items: center; gap: 5px; }
+.phh-field-wide { display: flex; margin-top: 8px; }
+.phh-field-wide input { flex: 1; }
+.phh-field-label { opacity: .75; font-size: 12px; }
+.phh-panel input {
+  font: inherit;
+  padding: 3px 5px;
+  border: 1px solid rgba(128, 128, 128, .5);
+  border-radius: 4px;
+  background: Field;
+  color: FieldText;
+}
+
+.phh-panel-actions { display: flex; gap: 8px; margin-top: 12px; }
+.phh-panel button { font: inherit; padding: 4px 12px; border-radius: 6px; cursor: pointer; }
+.phh-panel-log { font-weight: 600; }
+
+.phh-panel-status:not(:empty) { margin-top: 10px; font-size: 12px; }
+.phh-panel-status.ok   { color: #1b5e20; font-weight: 600; }
+.phh-panel-status.warn { color: #8a5a00; }
+.phh-panel-status.bad  { color: #b3261e; }
+@media (prefers-color-scheme: dark) {
+  .phh-panel-status.ok   { color: #a5d6a7; }
+  .phh-panel-status.warn { color: #ffcc80; }
+  .phh-panel-status.bad  { color: #f2b8b5; }
+}

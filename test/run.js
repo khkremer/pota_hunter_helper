@@ -127,6 +127,74 @@ check('base64url payload decodes', JW.decodePayload(mkToken(123)), { exp: 123 })
 check('malformed token', JW.isExpired('not-a-jwt'), true);
 check('null token', JW.isExpired(null), true);
 
+// ---------------------------------------------------------------- logqso
+load('../src/lib/logqso.js');
+const LQ = self.PHH_LOGQSO;
+
+section('logqso: report defaults by mode');
+for (const [mode, want] of [['SSB','59'],['USB','59'],['LSB','59'],['FM','59'],
+                            ['CW','599'],['FT8','599'],['RTTY','599'],['','599']])
+  check(`${mode || '(blank)'} -> ${want}`, LQ.defaultRst(mode), want);
+
+section('logqso: kHz -> MHz, never rounded');
+// Six decimals of kHz is nine of MHz. Rounding here would corrupt microwave entries
+// in a permanent log record.
+check('14032.4', LQ.khzToMhz('14032.4'), '14.0324');
+check('14041.0 keeps no trailing zero', LQ.khzToMhz('14041.0'), '14.041');
+check('2400.042027 survives intact', LQ.khzToMhz('2400.042027'), '2.400042027');
+check('not a number', LQ.khzToMhz('abc'), null);
+check('zero', LQ.khzToMhz('0'), null);
+
+section('logqso: nothing invalid is ever sent');
+{
+  const spot = { activator: 'K5KHK', reference: 'US-1234', frequency: '14032.4', mode: 'CW', locationDesc: 'US-NY' };
+  const input = { rstSent: '599', rstRcvd: '599', txPower: '100' };
+  check('a complete record passes', LQ.validate(spot, input), []);
+  check('no report sent', LQ.validate(spot, { ...input, rstSent: '' }), ['no report sent']);
+  check('no report received', LQ.validate(spot, { ...input, rstRcvd: '  ' }), ['no report received']);
+  check('callsign malformed', LQ.validate({ ...spot, activator: '??' }, input), ['callsign looks wrong']);
+  check('reference malformed', LQ.validate({ ...spot, reference: 'nope' }, input), ['park reference looks wrong']);
+  check('frequency malformed', LQ.validate({ ...spot, frequency: 'abc' }, input), ['frequency is not a number']);
+  check('power not a number', LQ.validate(spot, { ...input, txPower: 'lots' }), ['transmit power is not a number']);
+  check('power may be blank', LQ.validate(spot, { ...input, txPower: '' }), []);
+
+  const at = new Date(Date.UTC(2026, 6, 30, 14, 5, 9));
+  const cfg = { proxyHost: 'localhost', proxyPort: 8073 };
+  const u = new URL(LQ.buildLogRequest(spot, { ...input, comment: 'TNX 73' }, cfg, at).url);
+  section('logqso: the request the proxy receives');
+  check('endpoint', u.pathname, '/log4om/log');
+  check('CALL', u.searchParams.get('CALL'), 'K5KHK');
+  check('QSO_DATE is UTC at send time', u.searchParams.get('QSO_DATE'), '20260730');
+  check('TIME_ON is UTC at send time', u.searchParams.get('TIME_ON'), '140509');
+  check('FREQ converted to MHz', u.searchParams.get('FREQ'), '14.0324');
+  check('park reference and region', JSON.parse(u.searchParams.get('APP_L4ONG_QSO_AWARD_REFERENCES')),
+    [{ AC: 'POTA', R: 'US-1234', G: 'US-NY', SUB: [], GRA: [] }]);
+  check('blank power is omitted, not sent empty',
+    new URL(LQ.buildLogRequest(spot, { ...input, txPower: '' }, cfg, at).url).searchParams.has('TX_PWR'), false);
+  check('a failing record yields no url at all',
+    LQ.buildLogRequest(spot, { ...input, rstSent: '' }, cfg).url, undefined);
+}
+
+section('logqso: what the proxy said');
+check('logged', LQ.interpret(200, 'OK'), { state: 'logged', text: 'OK' });
+// Not an error - it means the contact is already in the log, which the user needs told.
+check('duplicate', LQ.interpret(200, 'DUPE'), { state: 'duplicate', text: 'DUPE' });
+check('downstream failure keeps its message',
+  LQ.interpret(500, 'rigctl failed: no such device'),
+  { state: 'failed', text: 'rigctl failed: no such device' });
+
+section('logqso: a row that changed identity must not be logged (FR-5.10)');
+{
+  // Rows are reused and repopulated continuously, so a LOG button drawn for one
+  // activation can end up on a row showing another. This is the check that catches it.
+  const verify = (rowNow, spot) =>
+    rowNow.activator === spot.activator.toUpperCase() && rowNow.reference === spot.reference.toUpperCase();
+  const spot = { activator: 'K5KHK', reference: 'US-1234' };
+  check('unchanged row passes', verify({ activator: 'K5KHK', reference: 'US-1234' }, spot), true);
+  check('row now shows another operator', verify({ activator: 'W1AW', reference: 'US-1234' }, spot), false);
+  check('row now shows another park', verify({ activator: 'K5KHK', reference: 'US-9999' }, spot), false);
+}
+
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 

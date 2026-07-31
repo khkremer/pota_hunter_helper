@@ -81,6 +81,34 @@
       <span><span class="name">PSK Reporter</span><span class="hint">Reception reports, most useful for digital modes.</span></span></label>
   </fieldset>
 
+  <fieldset>
+    <legend>Logging</legend>
+    <p class="hint" style="margin:0 0 10px">Sends contacts to a local connector, which
+      forwards them to your logging program. Requires
+      <a href="https://github.com/khkremer/POTAPlus_NodeProxy" target="_blank" rel="noopener">POTAPlus_NodeProxy</a>
+      or something serving the same endpoint.</p>
+
+    <label><input type="checkbox" data-key="enableLogging">
+      <span><span class="name">Show a LOG button on each spot</span>
+      <span class="hint">Chrome will ask permission to reach the address below. Nothing is sent anywhere else.</span></span></label>
+
+    <p style="margin:10px 0 0">
+      <label style="display:inline-flex;gap:6px;align-items:center;padding:0">
+        <span class="hint">Address</span>
+        <input type="text" data-key="proxyProto" size="4" list="protos">
+        <datalist id="protos"><option value="http"><option value="https"></datalist>
+        <span class="hint">://</span>
+        <input type="text" data-key="proxyHost" size="14">
+        <span class="hint">:</span>
+        <input type="text" data-key="proxyPort" size="5" inputmode="numeric">
+      </label>
+    </p>
+    <p style="margin:10px 0 0">
+      <button id="proxy_test" type="button">Test connection</button>
+      <span id="proxy_status" class="hint"></span>
+    </p>
+  </fieldset>
+
   <p id="saved">Saved.</p>
 
   <script src="lib/settings.js"></script>

@@ -7,7 +7,7 @@
 // arrives from the content script, which is the only thing that can read it; see the
 // note above readToken for why the cookie store is not used.
 
-importScripts('lib/jwt.js', 'lib/hunted.js');
+importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/logqso.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -153,12 +153,52 @@ async function getHunted({ force = false, token = null, source = null } = {}) {
   return huntedInflight;
 }
 
+// --- logging to the local proxy ----------------------------------------------
+
+// Distinguishes an unreachable proxy from a proxy that answered with a failure: the
+// first means the connector is not running, the second that the logging program
+// rejected the contact. They call for different things from the user (DR-4.6).
+async function callProxy(url) {
+  let res;
+  try {
+    res = await fetch(url, { cache: 'no-store' });
+  } catch (err) {
+    return { state: 'unreachable', text: String(err.message || err) };
+  }
+  const body = await res.text().catch(() => '');
+  return self.PHH_LOGQSO.interpret(res.status, body);
+}
+
+async function logQso(msg) {
+  const settings = await self.PHH_SETTINGS.load();
+  if (!settings.enableLogging) return { state: 'disabled' };
+
+  const built = self.PHH_LOGQSO.buildLogRequest(msg.spot, msg.input, settings);
+  // Nothing is sent if the record does not survive validation: a wrong contact is a
+  // permanent entry in an awards submission (FR-5.10).
+  if (built.problems) return { state: 'invalid', problems: built.problems };
+
+  const result = await callProxy(built.url);
+  // Remember the power for the next contact, but only once one has actually been made.
+  if (result.state === 'logged' && String(msg.input.txPower || '').trim()) {
+    await self.PHH_SETTINGS.save({ lastTxPower: String(msg.input.txPower).trim() });
+  }
+  return result;
+}
+
+async function pingProxy() {
+  const settings = await self.PHH_SETTINGS.load();
+  return callProxy(self.PHH_LOGQSO.pingUrl(settings));
+}
+
 // --- messaging ---------------------------------------------------------------
 
 const handlers = {
   spots: () => getSpots().then(spots => ({ ok: true, spots })),
   hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null, source: msg.source || null })
-            .then(data => ({ ok: true, data }))
+            .then(data => ({ ok: true, data })),
+  logQso: msg => logQso(msg).then(result => ({ ok: true, result })),
+  pingProxy: () => pingProxy().then(result => ({ ok: true, result }))
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

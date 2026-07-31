@@ -25,7 +25,17 @@
     // useful but add clutter to a dense table, so they start off.
     linkQrz: true,
     linkRbn: false,
-    linkPskReporter: false
+    linkPskReporter: false,
+
+    // Logging through a local proxy. Off until configured: it needs software running
+    // on the user's machine, and permission for that origin is requested only when
+    // they turn it on (NFR-1.2).
+    enableLogging: false,
+    proxyProto: 'http',
+    proxyHost: 'localhost',
+    proxyPort: '8073',
+    // Remembered between contacts, since it rarely changes within a session (FR-5.4).
+    lastTxPower: ''
   };
 
   const KEY = 'settings';

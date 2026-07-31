@@ -4,8 +4,8 @@ A Chrome extension that annotates the [POTA.app](https://pota.app) spot list wit
 information a hunter needs at a glance — which parks, locations and bands are still
 needed, and which contacts would not count.
 
-**Status: stage 3.** Annotates each spot with what a hunter needs to decide whether to
-chase it. No logging or rig control yet.
+**Status: stage 4.** Annotates each spot with what a hunter needs to decide whether to
+chase it, and logs the contact afterwards. No rig control yet.
 
 ## What it shows
 
@@ -22,6 +22,7 @@ Each spot gains a row of chips, every one individually switchable in the options
 | `23dB 22wpm` | Signal strength and code speed, parsed from Reverse Beacon reports (~21% of spots). |
 | *comment* | The **activator's own** most recent words — `QRT`, `3-fer: US-1585 US-4567`, `QSY 20m` — not the last re-spotter's, which is often automated boilerplate. Present on ~63% of spots. |
 | `QRZ` | Lookup links for the activator. RBN and PSK Reporter are available too, off by default. |
+| `LOG` | Opens a form to log the contact through a local connector. Off until configured. |
 
 Preferences apply to any open spot list immediately, without reloading.
 
@@ -29,11 +30,20 @@ Preferences apply to any open spot list immediately, without reloading.
 
 There is nothing to enter. The extension reads the session cookie pota.app already sets
 when you sign in, uses it to fetch your hunted-parks and hunted-regions data, and never
-stores, transmits or logs the token — it is read from the cookie store in the service
-worker and never enters page context.
+stores, transmits or logs the token.
 
-No token refresh is implemented, deliberately: the site maintains its own session and
-writes the renewed token back to that cookie, so re-reading it picks up the fresh one.
+It is read from `document.cookie` in the content script rather than through the
+`chrome.cookies` API, which cannot see it — with that permission and both host origins
+granted, `getAll({})` returns nothing while `document.cookie` lists the keys plainly
+(partitioned cookies, most likely). So the `cookies` permission is not requested at all:
+it would grant access to every cookie on these origins and return nothing usable.
+
+No token refresh is implemented, and that is verified rather than assumed: the token
+was observed renewing itself the moment its countdown reached zero. The site has to do
+this — its own API calls would fail otherwise — and writes the new one back to the same
+cookie, so re-reading picks it up. Renewal is lazy, at expiry rather than before it, so
+failures are never cached and a retry a few minutes later succeeds.
+
 When there is no usable session the personal indicators are simply absent — everything
 else keeps working, because the spot, park and region data it draws on is public.
 
@@ -128,19 +138,24 @@ container is torn down at the switch.
 ## Structure
 
 ```
-manifest.json              MV3, minimal permissions - pota.app, its API, storage
+manifest.json              MV3; storage plus two host origins, nothing else
 src/background.js          service worker; owns all network access
-src/lib/bands.js           frequency -> band name; pure, no DOM
-src/lib/spotinfo.js        derived facts about a spot; pure, no DOM
+src/lib/bands.js           frequency -> band name
+src/lib/spotinfo.js        derived facts about a spot
+src/lib/hunted.js          "have I worked this?" over projected personal data
+src/lib/logqso.js          building and interpreting a log submission
+src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
 src/content/adapters.js    the only module aware of page markup
 src/content/main.js        matching, annotation, mutation handling
+src/content/logpanel.js    the log-a-contact form
 src/content/styles.css
 src/options.html/.js       preferences
 ```
 
-`src/lib/` is deliberately DOM-free and therefore testable outside a browser, which is
-where the band table and the derived-fact helpers are exercised.
+Everything under `src/lib/` is DOM-free and therefore testable outside a browser, which
+is where the band table, the derived-fact helpers, the needed-park logic and the log
+request builder are all exercised.
 
 Network requests are issued from the service worker, where host permissions exempt them
 from page CORS and responses can actually be read.
@@ -153,7 +168,8 @@ from page CORS and responses can actually be read.
    expires with the activation, or a dismissal will silently suppress the same park's
    *next* activation weeks later)
 3. ~~Authentication, needed-park and needed-region indicators~~ — done
-4. Logging via a local proxy
+4. **Logging via a local proxy** ← here. Single contacts work; park-to-park,
+   multi-operator sites and custom log fields still to come
 5. Rig control
 6. Award progress panel, exports, remaining indicators
 7. Rotator
@@ -183,3 +199,31 @@ missing activator cell.
 The suite was validated by mutation: each guard in `adapters.js` was broken in turn
 and the run confirmed to fail. Three mutations survived the first attempt and the
 tests were strengthened until none did.
+
+## Logging
+
+Contacts are sent to a local connector — [POTAPlus_NodeProxy](https://github.com/khkremer/POTAPlus_NodeProxy)
+or anything serving the same endpoint — which forwards them to your logging program.
+Off until you configure it in the options, and Chrome asks permission for that one
+address when you switch it on. Nothing is sent anywhere else.
+
+Pressing **LOG** on a spot opens a form pre-filled from the spot: reports defaulted by
+mode, transmit power remembered from your last contact, and **the frequency editable**.
+That last one is deliberate — the spotted frequency is typed by whoever posted the spot
+and drifts on automatic re-spots, so it must never reach a permanent log entry without
+having been seen.
+
+Two things the form guards against:
+
+- **The row underneath may have changed.** Rows are reused and repopulated continuously,
+  so a LOG button drawn for one activation can end up on a row showing another. Identity
+  is re-checked against the live feed when the form opens *and* again when you submit;
+  if it no longer matches, nothing is sent and the form says what it now shows.
+- **Nothing incomplete is sent.** A contact is a permanent record in an awards
+  submission, so a malformed callsign, reference, frequency or missing report stops the
+  submission rather than producing an entry someone has to chase down later.
+
+The connector's reply is read and reported: logged, already-logged (a duplicate the
+connector rejected), a downstream failure with its message, or no answer at all — which
+means the connector itself is not running. Those need different fixes, so they are not
+collapsed into one message.
