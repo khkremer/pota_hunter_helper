@@ -56,6 +56,10 @@
     if (!/^[A-Z0-9/]{3,}$/i.test(spot.activator || '')) problems.push('callsign looks wrong');
     if (!/^[A-Z0-9]{1,3}-\d+$/i.test(spot.reference || '')) problems.push('park reference looks wrong');
     if (khzToMhz(spot.frequency) === null) problems.push('frequency is not a number');
+    // A contact with no mode is an incomplete record, and the feed does sometimes carry
+    // none - blank on a meaningful minority of spots. The form makes it correctable, so
+    // requiring it here turns a silently empty ADIF field into something the user fixes.
+    if (!String(spot.mode || '').trim()) problems.push('no mode');
     if (!String(input.rstSent || '').trim()) problems.push('no report sent');
     if (!String(input.rstRcvd || '').trim()) problems.push('no report received');
     const pwr = String(input.txPower ?? '').trim();

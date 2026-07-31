@@ -208,9 +208,16 @@ Off until you configure it in the options, and Chrome asks permission for that o
 address when you switch it on. Nothing is sent anywhere else.
 
 Pressing **LOG** on a spot opens a form pre-filled from the spot: reports defaulted by
-mode, transmit power remembered from your last contact, the comment prefixed with the
-park — `[POTA US-11613 US-MA Black Brook Wildlife Management Area]`, listing every
-region for a park that spans several — and **the frequency editable**.
+mode, transmit power remembered from your last contact, and the comment prefixed with
+the park — `[POTA US-11613 US-MA Black Brook Wildlife Management Area]`, listing every
+region for a park that spans several.
+
+**Frequency and mode are both editable.** Each is chosen by whoever posted the spot
+and each is sometimes wrong — an SSB spot that is really CW, a frequency that has
+drifted on automatic re-spots — so neither reaches a permanent log entry unseen.
+Correcting the mode carries the reports with it, unless you have typed your own.
+Some spots arrive with no mode at all; the form is where that gets supplied, and a
+contact without one will not be sent.
 That last one is deliberate — the spotted frequency is typed by whoever posted the spot
 and drifts on automatic re-spots, so it must never reach a permanent log entry without
 having been seen.

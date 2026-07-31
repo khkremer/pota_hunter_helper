@@ -184,6 +184,10 @@ section('logqso: nothing invalid is ever sent');
   check('frequency malformed', LQ.validate({ ...spot, frequency: 'abc' }, input), ['frequency is not a number']);
   check('power not a number', LQ.validate(spot, { ...input, txPower: 'lots' }), ['transmit power is not a number']);
   check('power may be blank', LQ.validate(spot, { ...input, txPower: '' }), []);
+  // A meaningful minority of spots arrive with no mode at all. Requiring it turns a
+  // silently empty ADIF field into something the form makes the user supply.
+  check('no mode', LQ.validate({ ...spot, mode: '' }, input), ['no mode']);
+  check('mode of spaces', LQ.validate({ ...spot, mode: '   ' }, input), ['no mode']);
 
   const at = new Date(Date.UTC(2026, 6, 30, 14, 5, 9));
   const cfg = { proxyHost: 'localhost', proxyPort: 8073 };
@@ -200,6 +204,23 @@ section('logqso: nothing invalid is ever sent');
     new URL(LQ.buildLogRequest(spot, { ...input, txPower: '' }, cfg, at).url).searchParams.has('TX_PWR'), false);
   check('a failing record yields no url at all',
     LQ.buildLogRequest(spot, { ...input, rstSent: '' }, cfg).url, undefined);
+}
+
+section('logqso: reports follow a corrected mode');
+{
+  // The panel's rule: when the mode changes, move the reports with it - but only if
+  // they still hold the default, so anything typed by hand survives.
+  const follow = (from, to, sent, rcvd) => {
+    const was = LQ.defaultRst(from), now = LQ.defaultRst(to);
+    return was === now ? [sent, rcvd]
+      : [sent.trim() === was ? now : sent, rcvd.trim() === was ? now : rcvd];
+  };
+  check('SSB corrected to CW', follow('SSB', 'CW', '59', '59'), ['599', '599']);
+  check('CW corrected to SSB', follow('CW', 'SSB', '599', '599'), ['59', '59']);
+  check('a hand-typed report is kept', follow('SSB', 'CW', '57', '59'), ['57', '599']);
+  check('both hand-typed, both kept', follow('SSB', 'CW', '57', '33'), ['57', '33']);
+  check('CW to FT8 shares a default, nothing moves', follow('CW', 'FT8', '599', '599'), ['599', '599']);
+  check('supplying a mode where there was none', follow('', 'SSB', '599', '599'), ['59', '59']);
 }
 
 section('logqso: what the proxy said');

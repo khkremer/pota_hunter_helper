@@ -375,8 +375,13 @@
       const now = verifyRow(row, spotId);
       if (!now.ok) return { state: 'changed', text: now.why };
 
-      // The user may have corrected the spotted frequency; theirs wins (DR-5.5).
-      const spot = { ...now.spot, frequency: input.frequency || now.spot.frequency };
+      // The user may have corrected the spotted frequency or mode; theirs wins, since
+      // both are chosen by whoever posted the spot and are sometimes wrong (DR-5.5).
+      const spot = {
+        ...now.spot,
+        frequency: input.frequency || now.spot.frequency,
+        mode: (input.mode || now.spot.mode || '').trim().toUpperCase()
+      };
       const res = await ask({ type: 'logQso', spot, input });
       if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
       return { ...res.result, where: PHH_LOGQSO.proxyBase(settings) };
