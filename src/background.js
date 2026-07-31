@@ -9,7 +9,7 @@
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
               'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
-              'lib/proxy.js');
+              'lib/proxy.js', 'lib/connector.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -161,18 +161,19 @@ async function getHunted({ force = false, token = null, source = null } = {}) {
 // Every call names its own interpreter. Logging and rig control speak to the same
 // connector but read its replies differently - "OK" means logged for one and tuned for
 // the other, and only rig control distinguishes a 400 rejection from a 500 failure.
-const callProxy = (url, interpret) => self.PHH_PROXY.callProxy(url, interpret);
+const callProxy = (url, interpret, body) =>
+  self.PHH_PROXY.callProxy(url, interpret, undefined, body);
 
 async function logQso(msg) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableLogging) return { state: 'disabled' };
 
-  const built = self.PHH_LOGQSO.buildLogRequest(msg.spot, msg.input, settings);
+  const built = self.PHH_CONNECTOR.buildQso(msg.spot, msg.input, settings);
   // Nothing is sent if the record does not survive validation: a wrong contact is a
   // permanent entry in an awards submission (FR-5.10).
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
-  const result = await callProxy(built.url, self.PHH_LOGQSO.interpret);
+  const result = await callProxy(built.url, self.PHH_CONNECTOR.interpretQso, built.body);
   // Remember the power for the next contact, but only once one has actually been made.
   if (result.state === 'logged' && String(msg.input.txPower || '').trim()) {
     await self.PHH_SETTINGS.save({ lastTxPower: String(msg.input.txPower).trim() });
@@ -184,18 +185,20 @@ async function qsy(msg) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableQsy) return { state: 'disabled' };
 
-  const built = self.PHH_QSY.buildQsyRequest(msg.spot, settings);
+  const built = self.PHH_CONNECTOR.buildQsy(msg.spot, settings);
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
-  const result = await callProxy(built.url, self.PHH_QSY.interpret);
+  const result = await callProxy(built.url, self.PHH_CONNECTOR.interpretQsy, built.body);
   // Echo what was actually asked for, so a wrong outcome can be traced to the request
   // rather than guessed at.
-  return { ...result, hz: built.hz, mode: built.mode, band: built.band };
+  return { hz: built.body.frequencyHz, mode: built.body.mode, band: built.band, ...result };
 }
 
+// Asks the connector what it is and what it can do, so a version mismatch reports
+// itself plainly rather than as a mystery failure at the moment of use.
 async function pingProxy() {
   const settings = await self.PHH_SETTINGS.load();
-  return callProxy(self.PHH_LOGQSO.pingUrl(settings), self.PHH_LOGQSO.interpret);
+  return callProxy(self.PHH_CONNECTOR.healthUrl(settings), self.PHH_CONNECTOR.interpretHealth);
 }
 
 // --- exporting the hunter log ------------------------------------------------

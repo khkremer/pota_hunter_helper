@@ -399,7 +399,7 @@
       };
       const res = await ask({ type: 'logQso', spot, input });
       if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
-      return { ...res.result, where: PHH_LOGQSO.proxyBase(settings) };
+      return { ...res.result, where: PHH_CONNECTOR.base(settings) };
     }, anchor);
   }
 
@@ -426,9 +426,12 @@
         return flashButton(button, 'bad', '!', 'Not sent: ' + r.problems.join('; '));
       case 'disabled':
         return flashButton(button, 'bad', '!', 'Rig control is switched off in the options.');
+      case 'too-old':
+        return flashButton(button, 'bad', '!',
+          'Your connector is too old for this extension — update it.');
       case 'unreachable':
         return flashButton(button, 'bad', '!',
-          `No answer from the connector at ${PHH_LOGQSO.proxyBase(settings)}. Is it running?`);
+          `No answer from the connector at ${PHH_CONNECTOR.base(settings)}. Is it running?`);
       case 'rejected':
       default:
         // rigctl's own message names the real fault - no such device, port busy,

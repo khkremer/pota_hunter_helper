@@ -13,18 +13,25 @@
 (() => {
   'use strict';
 
-  async function callProxy(url, interpret, fetchImpl) {
+  // `body`, when given, makes this a POST with a JSON payload - state-changing
+  // operations are not GETs with the request in the query string.
+  async function callProxy(url, interpret, fetchImpl, body) {
     const doFetch = fetchImpl || ((...args) => fetch(...args));
+    const init = body === undefined
+      ? { cache: 'no-store' }
+      : { method: 'POST', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body) };
     let res;
     try {
-      res = await doFetch(url, { cache: 'no-store' });
+      res = await doFetch(url, init);
     } catch (err) {
       // The connector is not running, or the address is wrong. Distinct from a
       // connector that answered with a failure (DR-4.6).
       return { state: 'unreachable', text: String(err.message || err) };
     }
-    const body = await res.text().catch(() => '');
-    return interpret(res.status, body);
+    const text = await res.text().catch(() => '');
+    return interpret(res.status, text);
   }
 
   self.PHH_PROXY = { callProxy };

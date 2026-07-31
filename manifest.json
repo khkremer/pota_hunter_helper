@@ -33,6 +33,7 @@
         "src/lib/hunted.js",
         "src/lib/logqso.js",
         "src/lib/qsy.js",
+        "src/lib/connector.js",
         "src/content/adapters.js",
         "src/content/logpanel.js",
         "src/content/main.js"

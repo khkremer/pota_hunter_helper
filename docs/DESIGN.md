@@ -101,26 +101,45 @@ rows per request. Exporting it is not caching — fetch, convert, hand over, dis
 
 ## The local connector
 
-Requests go to the endpoints the existing proxy already serves, so logging and tuning work
-against a running installation with no proxy changes. The endpoint names are historical
-and mean nothing about the software behind them.
+The interface is specified in `CONTRACT.md` alongside the connector, deliberately
+independent of the language either side is written in.
+
+```
+GET  /api/v1/health   what this connector is and can do
+POST /api/v1/qso      log one or more contacts
+POST /api/v1/qsy      tune the radio
+```
+
+Four rules, each replacing something that had gone wrong in the interface this succeeds:
+
+- **Names describe what a thing does.** The old routes were named for Log4OM and OmniRig,
+  neither of which was ever involved.
+- **One unit for frequency: hertz**, in both directions. The old interface used kilohertz
+  in the feed, megahertz for logging and hertz for tuning.
+- **One ISO 8601 timestamp**, not a separate date and time with an implied timezone.
+- **State-changing operations are POSTs with JSON bodies**, so a park reference need not
+  be smuggled through a query string inside a vendor-specific blob.
+
+`contacts` is an array from the outset even though it currently always holds one, and a
+park's `regions` is an array because a park may lie in several. Both are shapes that
+would otherwise have to change when park-to-park and multi-operator logging arrive.
+
+**Mapping a POTA mode to a radio mode happens here, not in the connector.** Only the
+client knows the band and the operator's preferences; the connector passes what it is
+given straight to the rig.
+
+`/api/v1/health` reports capabilities, so the tuning control can be hidden entirely when
+a connector offers no rig control rather than failing at the moment of use. A 404 on any
+v1 route means a connector predating this API, and is reported as "too old" — actionable
+where a bare failure is not.
 
 Every call names **its own interpreter** for the reply. Logging and rig control speak to
-the same connector but read it differently: `OK` means *logged* for one and *tuned* for
-the other, and only rig control distinguishes a 400 rejection from a 500 failure. This
-was a bug once — the interpreter was hardcoded, and a correctly tuned radio was reported
-as a failure — so the argument is now required rather than defaulted.
+the same connector but read it differently. This was a bug once — the interpreter was
+hardcoded, and a correctly tuned radio was reported as a failure — so the argument is now
+required rather than defaulted.
 
-Four outcomes are always distinguished, because each needs something different from you:
-logged/tuned, duplicate, a downstream failure carrying its own message, and no answer at
-all — which means the connector is not running.
-
-### Units
-
-The feed carries **kHz**. ADIF wants **MHz**. The tune endpoint takes **Hz**. Three units
-across two endpoints, so every conversion is confined to one place per feature and
-happens nowhere else. Frequencies are never rounded: legitimate spots carry six decimal
-places.
+**Compatibility lives in the connector, not here.** It may serve older routes for other
+clients; this extension speaks only v1, which halves what has to be tested.
 
 ## Logging
 

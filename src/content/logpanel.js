@@ -145,6 +145,7 @@
         case 'changed':   say('bad', result.text); break;
         case 'invalid':   say('bad', 'Not sent: ' + result.problems.join('; ')); break;
         case 'disabled':  say('bad', 'Logging is switched off in the extension options.'); break;
+        case 'too-old':   say('bad', 'Your connector is too old for this extension — update it.'); break;
         case 'unreachable':
           say('bad', `No answer from the connector at ${result.where}. Is it running?`); break;
         default:          say('bad', result.text || 'Failed.'); break;

@@ -154,57 +154,6 @@ check('no region', LQ.parkComment({ reference: 'US-1', name: 'Somewhere' }), '[P
 check('reference only', LQ.parkComment({ reference: 'US-1' }), '[POTA US-1] ');
 check('no reference at all yields nothing', LQ.parkComment({ locationDesc: 'US-NY' }), '');
 check('undefined spot', LQ.parkComment(undefined), '');
-// The trailing space is a typing affordance; it must not survive into the log entry.
-{
-  const spot = { activator: 'K5KHK', reference: 'US-1', frequency: '14032.4', mode: 'CW', locationDesc: 'US-NY', name: 'P' };
-  const u = new URL(LQ.buildLogRequest(spot,
-    { rstSent: '599', rstRcvd: '599', comment: LQ.parkComment(spot) },
-    { proxyHost: 'localhost', proxyPort: 8073 }).url);
-  check('trailing space trimmed on send', u.searchParams.get('COMMENT'), '[POTA US-1 US-NY P]');
-}
-
-section('logqso: kHz -> MHz, never rounded');
-// Six decimals of kHz is nine of MHz. Rounding here would corrupt microwave entries
-// in a permanent log record.
-check('14032.4', LQ.khzToMhz('14032.4'), '14.0324');
-check('14041.0 keeps no trailing zero', LQ.khzToMhz('14041.0'), '14.041');
-check('2400.042027 survives intact', LQ.khzToMhz('2400.042027'), '2.400042027');
-check('not a number', LQ.khzToMhz('abc'), null);
-check('zero', LQ.khzToMhz('0'), null);
-
-section('logqso: nothing invalid is ever sent');
-{
-  const spot = { activator: 'K5KHK', reference: 'US-1234', frequency: '14032.4', mode: 'CW', locationDesc: 'US-NY' };
-  const input = { rstSent: '599', rstRcvd: '599', txPower: '100' };
-  check('a complete record passes', LQ.validate(spot, input), []);
-  check('no report sent', LQ.validate(spot, { ...input, rstSent: '' }), ['no report sent']);
-  check('no report received', LQ.validate(spot, { ...input, rstRcvd: '  ' }), ['no report received']);
-  check('callsign malformed', LQ.validate({ ...spot, activator: '??' }, input), ['callsign looks wrong']);
-  check('reference malformed', LQ.validate({ ...spot, reference: 'nope' }, input), ['park reference looks wrong']);
-  check('frequency malformed', LQ.validate({ ...spot, frequency: 'abc' }, input), ['frequency is not a number']);
-  check('power not a number', LQ.validate(spot, { ...input, txPower: 'lots' }), ['transmit power is not a number']);
-  check('power may be blank', LQ.validate(spot, { ...input, txPower: '' }), []);
-  // A meaningful minority of spots arrive with no mode at all. Requiring it turns a
-  // silently empty ADIF field into something the form makes the user supply.
-  check('no mode', LQ.validate({ ...spot, mode: '' }, input), ['no mode']);
-  check('mode of spaces', LQ.validate({ ...spot, mode: '   ' }, input), ['no mode']);
-
-  const at = new Date(Date.UTC(2026, 6, 30, 14, 5, 9));
-  const cfg = { proxyHost: 'localhost', proxyPort: 8073 };
-  const u = new URL(LQ.buildLogRequest(spot, { ...input, comment: 'TNX 73' }, cfg, at).url);
-  section('logqso: the request the proxy receives');
-  check('endpoint', u.pathname, '/log4om/log');
-  check('CALL', u.searchParams.get('CALL'), 'K5KHK');
-  check('QSO_DATE is UTC at send time', u.searchParams.get('QSO_DATE'), '20260730');
-  check('TIME_ON is UTC at send time', u.searchParams.get('TIME_ON'), '140509');
-  check('FREQ converted to MHz', u.searchParams.get('FREQ'), '14.0324');
-  check('park reference and region', JSON.parse(u.searchParams.get('APP_L4ONG_QSO_AWARD_REFERENCES')),
-    [{ AC: 'POTA', R: 'US-1234', G: 'US-NY', SUB: [], GRA: [] }]);
-  check('blank power is omitted, not sent empty',
-    new URL(LQ.buildLogRequest(spot, { ...input, txPower: '' }, cfg, at).url).searchParams.has('TX_PWR'), false);
-  check('a failing record yields no url at all',
-    LQ.buildLogRequest(spot, { ...input, rstSent: '' }, cfg).url, undefined);
-}
 
 section('logqso: reports follow a corrected mode');
 {
@@ -222,14 +171,6 @@ section('logqso: reports follow a corrected mode');
   check('CW to FT8 shares a default, nothing moves', follow('CW', 'FT8', '599', '599'), ['599', '599']);
   check('supplying a mode where there was none', follow('', 'SSB', '599', '599'), ['59', '59']);
 }
-
-section('logqso: what the proxy said');
-check('logged', LQ.interpret(200, 'OK'), { state: 'logged', text: 'OK' });
-// Not an error - it means the contact is already in the log, which the user needs told.
-check('duplicate', LQ.interpret(200, 'DUPE'), { state: 'duplicate', text: 'DUPE' });
-check('downstream failure keeps its message',
-  LQ.interpret(500, 'rigctl failed: no such device'),
-  { state: 'failed', text: 'rigctl failed: no such device' });
 
 section('logqso: a row that changed identity must not be logged (FR-5.10)');
 {
@@ -337,30 +278,101 @@ check('an unknown digital mode', QS.radioMode({ mode: 'JS8', frequency: '14078' 
 check('a real radio mode passes through', QS.radioMode({ mode: 'AM', frequency: '3885' }, {}), 'AM');
 check('no mode, no answer', QS.radioMode({ mode: '', frequency: '14032' }, {}), null);
 
-section('qsy: kHz -> Hz');
-check('14032.4', QS.toHz('14032.4'), 14032400);
-check('sub-hertz rounded away', QS.toHz('2400.042027'), 2400042);
-check('not a number', QS.toHz('abc'), null);
+// ---------------------------------------------------------------- connector (v1)
+load('../src/lib/connector.js');
+const CO = self.PHH_CONNECTOR;
 
-section('qsy: the request');
+section('connector: one unit for frequency, hertz');
+// The interface this replaced used kHz in the feed, MHz for logging and Hz for tuning,
+// leaving every party to remember which.
+check('14032.4 kHz', CO.khzToHz('14032.4'), 14032400);
+check('fractional hertz survives the boundary', CO.khzToHz('2400.042027'), 2400042.027);
+check('not a number', CO.khzToHz('abc'), null);
+check('zero', CO.khzToHz('0'), null);
+
+section('connector: one timestamp, ISO 8601 UTC');
+check('whole seconds, explicit Z', CO.isoUtc(new Date(Date.UTC(2026, 6, 31, 14, 5, 9))),
+  '2026-07-31T14:05:09Z');
+
+section('connector: regions travel as an array');
+check('one', CO.regionsOf('US-NY'), ['US-NY']);
+check('several', CO.regionsOf('US-CO,US-ID,US-MT'), ['US-CO', 'US-ID', 'US-MT']);
+check('spaced and lowercase', CO.regionsOf(' us-co , us-id '), ['US-CO', 'US-ID']);
+check('none', CO.regionsOf(''), []);
+
+section('connector: nothing incomplete is sent');
 {
-  const cfg = { proxyHost: 'localhost', proxyPort: 8073, qsyDataMode: 'PKTUSB' };
-  const b = QS.buildQsyRequest({ mode: 'FT8', frequency: '14074.0' }, cfg);
-  check('url', b.url, 'http://localhost:8073/omnirig/qsy?freq=14074000&mode=PKTUSB');
-  check('band reported back', b.band, '20M');
-  check('no mode yields no url', QS.buildQsyRequest({ mode: '', frequency: '14074' }, cfg).url, undefined);
-  // A bandless frequency is the user's radio and their call - surfaced, not refused.
-  check('bandless frequency still builds', !!QS.buildQsyRequest({ mode: 'FT4', frequency: '2400.042027' }, cfg).url, true);
-  check('  ...and reports no band', QS.buildQsyRequest({ mode: 'FT4', frequency: '2400.042027' }, cfg).band, null);
+  const spot = { activator: 'K5KHK', reference: 'US-1234', frequency: '14032.4', mode: 'CW', locationDesc: 'US-NY' };
+  const input = { rstSent: '599', rstRcvd: '599', txPower: '100' };
+  check('a complete record passes', CO.validateQso(spot, input), []);
+  check('no mode', CO.validateQso({ ...spot, mode: '' }, input), ['no mode']);
+  check('no report sent', CO.validateQso(spot, { ...input, rstSent: '' }), ['no report sent']);
+  check('malformed reference', CO.validateQso({ ...spot, reference: 'nope' }, input), ['park reference looks wrong']);
+  check('power that is not a number', CO.validateQso(spot, { ...input, txPower: 'lots' }), ['transmit power is not a number']);
 }
 
-section('qsy: what the radio said');
-check('tuned', QS.interpret(200, 'OK'), { state: 'tuned', text: 'OK' });
-check('proxy rejected it', QS.interpret(400, 'Invalid or missing freq/mode'),
-  { state: 'rejected', text: 'Invalid or missing freq/mode' });
-// rigctl's own stderr names the real fault, so it is passed through rather than summarised.
-check('rigctl error survives intact', QS.interpret(500, 'rigctl failed: open: No such file or directory'),
-  { state: 'failed', text: 'rigctl failed: open: No such file or directory' });
+section('connector: the QSO request body');
+{
+  const spot = { activator: 'k5khk', reference: 'us-4558', frequency: '7185',
+                 mode: 'ssb', locationDesc: 'US-CO,US-ID,US-MT', name: 'A Trail' };
+  const at = new Date(Date.UTC(2026, 6, 31, 14, 5, 9));
+  const { url, body } = CO.buildQso(spot, { rstSent: '59', rstRcvd: '57', txPower: '100', comment: 'x' },
+    { proxyHost: 'localhost', proxyPort: 8073 }, at);
+  check('endpoint', url, 'http://localhost:8073/api/v1/qso');
+  check('timestamp', body.startedAt, '2026-07-31T14:05:09Z');
+  check('frequency in hertz', body.frequencyHz, 7185000);
+  check('mode upper-cased', body.mode, 'SSB');
+  // An array from the outset: several operators at one site is ordinary, and a shape
+  // that has to change later is worse than one that looks heavy now.
+  check('contacts is an array even with one entry', Array.isArray(body.contacts), true);
+  check('the contact', body.contacts[0], { call: 'K5KHK', rstSent: '59', rstRcvd: '57' });
+  check('park reference upper-cased', body.park.reference, 'US-4558');
+  check('every region, as an array', body.park.regions, ['US-CO', 'US-ID', 'US-MT']);
+  check('power is a number, not a string', body.txPowerW, 100);
+  check('blank power omitted entirely',
+    'txPowerW' in CO.buildQso(spot, { rstSent: '59', rstRcvd: '57', txPower: '' }, {}, at).body, false);
+  check('a failing record yields no body at all',
+    CO.buildQso(spot, { rstSent: '', rstRcvd: '57' }, {}).body, undefined);
+}
+
+section('connector: the QSY request body');
+{
+  const built = CO.buildQsy({ mode: 'FT8', frequency: '14074' },
+    { proxyHost: 'localhost', proxyPort: 8073, qsyDataMode: 'PKTUSB' });
+  check('endpoint', built.url, 'http://localhost:8073/api/v1/qsy');
+  // Mapping POTA's mode to the radio's is the client's job - only it knows the band and
+  // the operator's preferences. The connector passes the result straight through.
+  check('the mode is already a radio mode', built.body, { frequencyHz: 14074000, mode: 'PKTUSB' });
+  check('band reported back to the caller', built.band, '20M');
+  check('no mode yields no body', CO.buildQsy({ mode: '', frequency: '14074' }, {}).body, undefined);
+}
+
+section('connector: reading the reply');
+const qsoState = (s, b) => CO.interpretQso(s, b).state;
+check('logged', qsoState(200, '{"ok":true,"results":[{"call":"K5KHK","status":"logged"}]}'), 'logged');
+// A duplicate is information the operator needs, not a failure.
+check('duplicate', qsoState(200, '{"ok":true,"results":[{"call":"K5KHK","status":"duplicate"}]}'), 'duplicate');
+check('some logged, some duplicate -> logged',
+  qsoState(200, '{"ok":true,"results":[{"call":"A","status":"logged"},{"call":"B","status":"duplicate"}]}'), 'logged');
+check('a rejected request', qsoState(400, '{"ok":false,"error":"frequencyHz is required"}'), 'failed');
+check('the connector keeps its own message',
+  CO.interpretQso(502, '{"ok":false,"error":"UDP send failed"}').text, 'UDP send failed');
+// 404 on a v1 route means a connector predating this API. Saying so is actionable where
+// a bare failure is not.
+check('a connector too old to speak v1', qsoState(404, 'Not Found'), 'too-old');
+check('a reply that is not JSON at all', qsoState(200, '<html>'), 'failed');
+check('tuned', CO.interpretQsy(200, '{"ok":true,"frequencyHz":14032400,"mode":"USB"}').state, 'tuned');
+check('400 is our fault', CO.interpretQsy(400, '{"ok":false,"error":"mode is required"}').state, 'rejected');
+check('502 is the radio\'s', CO.interpretQsy(502, '{"ok":false,"error":"rigctl failed"}').state, 'failed');
+check('rigctl stderr survives intact',
+  CO.interpretQsy(502, '{"ok":false,"error":"rigctl failed: no such device"}').text,
+  'rigctl failed: no such device');
+check('health reports capabilities', CO.interpretHealth(200,
+  '{"ok":true,"name":"pota-connector","version":"1.0.0","capabilities":["qso","qsy"]}').capabilities,
+  ['qso', 'qsy']);
+check('a connector with no radio offers only qso',
+  CO.interpretHealth(200, '{"ok":true,"capabilities":["qso"]}').capabilities, ['qso']);
+check('health on an old connector', CO.interpretHealth(404, '').state, 'too-old');
 
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
@@ -490,7 +502,9 @@ check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
 // and has no top-level await.
 async function proxySections() {
   load('../src/lib/proxy.js');
+  load('../src/lib/connector.js');
   const PX = self.PHH_PROXY;
+  const CN = self.PHH_CONNECTOR;
 
 // A stub connector. The real bug this section exists for was not in any unit - both
 // interpreters were correct and tested - but in the wiring between them.
@@ -499,34 +513,39 @@ async function proxySections() {
 
   section('proxy: each caller must get ITS OWN interpreter');
   {
-    // The regression: callProxy hardcoded the logging interpreter, so a successful tune
-    // came back as {state:'logged'} - which the QSY caller had no case for, and reported
-    // a correctly tuned radio as a failure.
-    const logged = await PX.callProxy('u', LQ.interpret, fakeFetch(200, 'OK'));
-    const tuned = await PX.callProxy('u', QS.interpret, fakeFetch(200, 'OK'));
-    check('same reply, logging reads "logged"', logged.state, 'logged');
-    check('same reply, rig control reads "tuned"', tuned.state, 'tuned');
-    check('the two interpreters genuinely differ', logged.state === tuned.state, false);
-}
+    // The regression this guards: callProxy hardcoded one interpreter, so a successful
+    // tune came back in the logging vocabulary - a state the QSY caller had no case for -
+    // and a correctly tuned radio was reported as a failure.
+    const logged = await PX.callProxy('u', CN.interpretQso,
+      fakeFetch(200, '{"ok":true,"results":[{"call":"K5KHK","status":"logged"}]}'));
+    const tuned = await PX.callProxy('u', CN.interpretQsy,
+      fakeFetch(200, '{"ok":true,"frequencyHz":14032400,"mode":"USB"}'));
+    check('logging reads "logged"', logged.state, 'logged');
+    check('rig control reads "tuned"', tuned.state, 'tuned');
+    check('the two genuinely differ', logged.state === tuned.state, false);
+  }
 
-  section('proxy: replies are routed correctly');
-  check('a duplicate contact', (await PX.callProxy('u', LQ.interpret, fakeFetch(200, 'DUPE'))).state, 'duplicate');
-// Only rig control distinguishes these two; the logging interpreter calls both "failed".
-  check('rig control: 400 is a rejection', (await PX.callProxy('u', QS.interpret, fakeFetch(400, 'Invalid'))).state, 'rejected');
-  check('rig control: 500 is a failure', (await PX.callProxy('u', QS.interpret, fakeFetch(500, 'rigctl failed'))).state, 'failed');
-  check('rigctl stderr survives the round trip',
-    (await PX.callProxy('u', QS.interpret, fakeFetch(500, 'rigctl failed: no such device'))).text,
-    'rigctl failed: no such device');
+  section('proxy: POST carries a JSON body, GET carries none');
+  {
+    let seen = null;
+    const spy = async (url, init) => { seen = init; return { status: 200, text: async () => '{"ok":true}' }; };
+    await PX.callProxy('u', CN.interpretHealth, spy);
+    check('no body -> a plain GET', seen.method, undefined);
+    await PX.callProxy('u', CN.interpretQsy, spy, { frequencyHz: 1, mode: 'USB' });
+    check('a body -> POST', seen.method, 'POST');
+    check('content type', seen.headers['Content-Type'], 'application/json');
+    check('body is serialised', JSON.parse(seen.body), { frequencyHz: 1, mode: 'USB' });
+  }
 
   section('proxy: an unreachable connector is not a downstream failure');
-// Distinct faults with distinct fixes - one means the connector is not running, the
-// other that the radio or logger refused (DR-4.6).
+  // Distinct faults with distinct fixes: one means the connector is not running, the
+  // other that the radio or the logger refused (DR-4.6).
   {
-    const dead = await PX.callProxy('u', QS.interpret, throwingFetch('Failed to fetch'));
+    const dead = await PX.callProxy('u', CN.interpretQsy, throwingFetch('Failed to fetch'));
     check('state', dead.state, 'unreachable');
     check('reason is kept', dead.text, 'Failed to fetch');
     check('the interpreter is never consulted', dead.text !== 'OK', true);
-}
+  }
 }
 
 proxySections().then(() => {

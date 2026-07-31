@@ -1,8 +1,7 @@
-// Tuning the radio to a spot. Pure - no DOM, no network.
+// Mapping a POTA mode to a radio mode. Pure - no DOM, no network, no wire format.
 //
-// Targets the /omnirig/qsy endpoint the user's proxy already serves, which passes the
-// frequency and mode to hamlib's rigctl. The endpoint name is historical: nothing about
-// the request is OmniRig-specific.
+// This belongs on the client because it is the only party that knows the band and the
+// operator's preferences; the connector passes whatever it is given straight to the rig.
 
 (() => {
   'use strict';
@@ -40,51 +39,5 @@
     return (settings.qsyDataMode || 'USB').toUpperCase();
   }
 
-  // The feed carries kHz and this endpoint wants Hz. Rounded to whole hertz: the proxy
-  // parses it as an integer anyway, and sub-hertz precision means nothing to a dial.
-  function toHz(frequencyKhz) {
-    const n = parseFloat(frequencyKhz);
-    if (!Number.isFinite(n) || n <= 0) return null;
-    return Math.round(n * 1000);
-  }
-
-  function validate(spot, settings) {
-    const problems = [];
-    if (!spot) return ['no spot'];
-    if (toHz(spot.frequency) === null) problems.push('frequency is not a number');
-    if (!radioMode(spot, settings)) problems.push('the spot has no mode, so the radio cannot be set');
-    return problems;
-  }
-
-  // Returns { url, hz, mode, band } or { problems }.
-  //
-  // A frequency in no amateur band is NOT refused. It is the user's radio and their
-  // decision - but it is surfaced rather than acted on silently (DR-5.6), so the caller
-  // can mark the control and say so afterwards.
-  function buildQsyRequest(spot, settings = {}) {
-    const problems = validate(spot, settings);
-    if (problems.length) return { problems };
-
-    const hz = toHz(spot.frequency);
-    const mode = radioMode(spot, settings);
-    const base = `${settings.proxyProto || 'http'}://${settings.proxyHost || 'localhost'}:${settings.proxyPort || 8073}`;
-    return {
-      url: `${base}/omnirig/qsy?freq=${hz}&mode=${encodeURIComponent(mode)}`,
-      hz,
-      mode,
-      band: self.PHH_BANDS.bandFor(spot.frequency)
-    };
-  }
-
-  // The proxy answers "OK", or 400 for a frequency or mode it would not accept, or 500
-  // carrying rigctl's own stderr - which is worth passing through verbatim, since it
-  // names the actual fault (no such device, port busy, unsupported mode).
-  function interpret(status, body) {
-    const text = String(body || '').trim();
-    if (status === 200) return { state: 'tuned', text: text || 'OK' };
-    if (status === 400) return { state: 'rejected', text: text || 'the proxy would not accept that frequency or mode' };
-    return { state: 'failed', text: text || `HTTP ${status}` };
-  }
-
-  self.PHH_QSY = { radioMode, sidebandFor, toHz, validate, buildQsyRequest, interpret, LOWER_SIDEBAND };
+  self.PHH_QSY = { radioMode, sidebandFor, LOWER_SIDEBAND };
 })();

@@ -83,12 +83,18 @@
       const r = res?.result;
       // "Unreachable" and "answered with an error" are different faults with different
       // fixes, and saying which saves a lot of guessing (DR-4.6).
+      // Four outcomes, each needing something different: nothing there, something too
+      // old, something broken, or a working connector - in which case say what it can do,
+      // since a connector without rig control is a normal configuration.
       proxyStatus.textContent =
         !r ? 'The extension worker did not respond.'
         : r.state === 'unreachable'
           ? `No answer from ${proxyOrigin(s).slice(0, -2)} — is the connector running?`
-        : r.state === 'failed' ? `Reached it, but it replied: ${r.text}`
-        : `Connector reachable (${r.text}).`;
+        : r.state === 'too-old'
+          ? 'Found something, but it does not speak this API — update your connector.'
+        : r.state !== 'ok' ? `Reached it, but it replied: ${r.text}`
+        : `${r.name} ${r.version} — ${r.capabilities.join(' and ') || 'nothing'} available` +
+          (r.capabilities.includes('qsy') ? '' : ' (no radio configured)') + '.';
     });
   });
 
