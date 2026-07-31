@@ -82,10 +82,27 @@ td.phh-cell {
 
 .phh-rbn { opacity: .75; }
 
-/* Stated explicitly: the rule above is an author style and so beats the browser's
-   own pointer cursor for anchors, which would otherwise apply here. */
-.phh-link { cursor: pointer; text-decoration: none; opacity: .8; font-weight: 600; }
-.phh-link:hover { opacity: 1; text-decoration: underline; }
+/* --- chips that do something on a click -----------------------------------
+   QSY and LOG run a function; QRZ, RBN and PSK Reporter open a page. That difference
+   is real in the code and invisible on screen: they sit in one row, drawn the same,
+   and all of them act when clicked. Giving them different hover behaviour would signal
+   a distinction the user has no reason to care about.
+   They stay <a> elements underneath, so middle-click and cmd-click still open a tab -
+   the semantics are worth keeping even though the appearance is not. */
+button.phh-log,
+button.phh-qsy,
+.phh-link {
+  cursor: pointer;
+  font-weight: 700;
+  opacity: .85;
+  text-decoration: none;
+}
+button.phh-log:hover,
+button.phh-qsy:hover:not(:disabled),
+.phh-link:hover {
+  background: rgba(127, 127, 127, .22);
+  opacity: 1;
+}
 
 /* The activator's own words. Given room to read, but capped so one talkative
    operator cannot reflow the table. */
@@ -101,23 +118,14 @@ td.phh-cell {
 
 /* --- log button and panel ------------------------------------------------- */
 
+/* Only what a <button> needs beyond .phh-chip: the browser gives buttons their own
+   background and colour. Font and cursor come from .phh-chip and the shared rule above -
+   `font: inherit` here would reset the weight those set, since it would come later. */
 button.phh-log {
-  cursor: pointer;
-  font: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 16px;
   padding: 0 6px;
   background: transparent;
   color: inherit;
 }
-/* A neutral wash, rather than inverting. `background: currentColor` fills the control
-   with its own text colour - a solid block with the label invisible inside it - and
-   inverting that just flips the block's colour, landing on near-white over a light page.
-   A translucent grey reads correctly against either theme and leaves the text alone. */
-button.phh-log:hover { background: rgba(127, 127, 127, .22); opacity: 1; }
-
 /* Anchored to the body, not the row: rows are reused and repopulated while the form
    is open, so a panel parented to one would be destroyed mid-edit. */
 .phh-panel {
@@ -166,18 +174,13 @@ button.phh-log:hover { background: rgba(127, 127, 127, .22); opacity: 1; }
 /* QSY sits beside LOG and behaves the same way, except that its result appears on the
    control itself - tuning is one click and does not warrant a dialog. */
 button.phh-qsy {
-  cursor: pointer;
-  font: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 16px;
   padding: 0 6px;
   background: transparent;
   color: inherit;
+  /* Fixed width so the result flash (a tick or an exclamation) does not resize it and
+     shuffle everything to its right. */
   min-width: 3.6em;
 }
-button.phh-qsy:hover:not(:disabled) { background: rgba(127, 127, 127, .22); opacity: 1; }
 button.phh-qsy:disabled { opacity: .6; cursor: default; }
 
 /* A frequency in no amateur band. Tuning there is still allowed - it is the user's
