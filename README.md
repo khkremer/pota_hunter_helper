@@ -97,4 +97,8 @@ control.
 
 ## Licence
 
-Not yet chosen.
+[MIT](LICENSE) — use it, change it, redistribute it, keep the copyright notice.
+
+The `src/lib/` modules are deliberately DOM-free and reusable on their own: the band
+table, the POTA-mode-to-radio-mode mapping, the callsign and region parsing. Lifting any
+of them into other amateur radio software is expressly fine.
