@@ -240,7 +240,7 @@
       q.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
-        qsyTo(row, keyOf(spot), q);
+        qsyTo(row, spot, q);
       });
       el.append(q);
     }
@@ -259,7 +259,7 @@
       b.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
-        openLogFor(row, keyOf(spot), b);
+        openLogFor(row, spot, b);
       });
       el.append(b);
     }
@@ -378,20 +378,15 @@
   // an activation and changes every time anyone re-spots it - which for an RBN-fed CW
   // station is every few minutes. It identifies a record within one fetch; it does not
   // survive between them.
-  const spotByKey = (activator, reference) =>
-    lastSpots.find(s => String(s.activator).toUpperCase() === activator
-                     && String(s.reference).toUpperCase() === reference) || null;
-
-  // Confirms the row still describes the activation the control was drawn for, and
-  // returns the CURRENT feed record for it.
+  // Confirms the row still describes the activation this control was drawn for.
   //
-  // This is the whole of FR-5.10. Rows are reused and repopulated continuously, so a
-  // LOG button drawn for one activation can, seconds later, be sitting on a row showing
-  // another - and logging that would put a wrong contact in an awards submission.
+  // This is the whole of FR-5.10, and it belongs at the moment the operator ACTS -
+  // pressing a control - not later. Rows are reused and repopulated continuously, so a
+  // button drawn for one activation can, seconds later, be sitting on a row showing
+  // another; pressing it then would act on a station the operator never chose.
   //
-  // The row is checked first, because that is the dangerous case. A missing feed record
-  // only means the activation has ended, which is a different and far less alarming
-  // thing.
+  // It deliberately does NOT consult the spot feed. Whether an activation is still
+  // listed has no bearing on whether a contact happened.
   function verifyRow(row, want) {
     const got = bound?.adapter.extract(row);
     if (!got) return { ok: false, why: 'That row is no longer readable. Reopen it from the list.' };
@@ -399,35 +394,38 @@
       return {
         ok: false,
         why: `That row now shows ${got.activator} at ${got.reference}, not ` +
-             `${want.activator} at ${want.reference}. Nothing was logged — reopen it from the list.`
+             `${want.activator} at ${want.reference}. Nothing was done — reopen it from the list.`
       };
     }
-    const spot = spotByKey(want.activator, want.reference);
-    if (!spot) {
-      return { ok: false, why: `${want.activator} at ${want.reference} has dropped off the ` +
-                               `spot list — the activation ended. Nothing was logged.` };
-    }
-    return { ok: true, spot };
+    return { ok: true };
   }
 
-  function openLogFor(row, want, anchor) {
-    const check = verifyRow(row, want);
+  // Once the form is open it is self-contained: callsign, park, frequency, mode, the
+  // reports the operator typed, the comment. That is the whole log entry, and it is what
+  // they were looking at when they decided to log it.
+  //
+  // So submitting consults neither the row nor the feed. An activation ending between
+  // opening the form and submitting it is not merely possible but ordinary - work the
+  // last station of an activation, they spot QRT, the spot leaves the list - and
+  // refusing there would make a contact that genuinely happened impossible to record.
+  //
+  // Re-reading the feed at submit would be wrong even when it succeeded: if the station
+  // moved while the form was open, it would silently log a frequency the operator never
+  // saw.
+  function openLogFor(row, spot, anchor) {
+    const check = verifyRow(row, keyOf(spot));
     if (!check.ok) { console.warn('[PHH]', check.why); return; }
 
-    self.PHH_LOGPANEL.open(check.spot, settings, async input => {
-      // Checked again at submit time, not just at open: the form may have sat on
-      // screen for minutes while the list churned underneath it.
-      const now = verifyRow(row, want);
-      if (!now.ok) return { state: 'changed', text: now.why };
-
-      // The user may have corrected the spotted frequency or mode; theirs wins, since
-      // both are chosen by whoever posted the spot and are sometimes wrong (DR-5.5).
-      const spot = {
-        ...now.spot,
-        frequency: input.frequency || now.spot.frequency,
-        mode: (input.mode || now.spot.mode || '').trim().toUpperCase()
+    self.PHH_LOGPANEL.open(spot, settings, async input => {
+      // The operator may have corrected the spotted frequency or mode; theirs wins,
+      // since both are chosen by whoever posted the spot and are sometimes wrong
+      // (DR-5.5).
+      const record = {
+        ...spot,
+        frequency: input.frequency || spot.frequency,
+        mode: (input.mode || spot.mode || '').trim().toUpperCase()
       };
-      const res = await ask({ type: 'logQso', spot, input });
+      const res = await ask({ type: 'logQso', spot: record, input });
       if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
       return { ...res.result, where: PHH_CONNECTOR.base(settings) };
     }, anchor);
@@ -435,14 +433,14 @@
 
   // Tuning is one click, so the outcome has to report itself. The control briefly
   // carries the result rather than opening a dialog for it.
-  async function qsyTo(row, want, button) {
-    const check = verifyRow(row, want);
+  async function qsyTo(row, spot, button) {
+    const check = verifyRow(row, keyOf(spot));
     if (!check.ok) { flashButton(button, 'bad', '?', check.why); return; }
 
     const original = button.textContent;
     button.disabled = true;
     button.textContent = '…';
-    const res = await ask({ type: 'qsy', spot: check.spot });
+    const res = await ask({ type: 'qsy', spot });
     button.disabled = false;
     button.textContent = original;
 

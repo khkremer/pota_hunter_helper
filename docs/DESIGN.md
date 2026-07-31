@@ -159,10 +159,19 @@ clients; this extension speaks only v1, which halves what has to be tested.
 A contact is a permanent record in an awards submission, so two things are guarded.
 
 **The row underneath may have changed.** A `LOG` button drawn for one activation can end
-up on a row showing another. Identity is re-checked against the live feed when the form
-opens *and* again on submit, since the form may sit open for minutes while the list
-churns. The panel is parented to the body and holds its own snapshot, because a panel
-attached to a row would be destroyed mid-edit.
+up on a row showing another, since rows are reused and repopulated continuously. The row
+is therefore checked at the moment the control is *pressed* — which is when the operator
+chooses a station.
+
+**A form, once open, is self-contained.** It holds the callsign, park, frequency, mode,
+the reports typed into it and the comment: the whole log entry, and what the operator was
+looking at when they decided to log it. Submitting consults neither the row nor the feed.
+
+That is not a shortcut. An activation ending mid-form is ordinary — work the last station
+of an activation, they spot QRT, the spot leaves the list — and consulting the feed there
+would make a contact that genuinely happened impossible to record. It would also be wrong
+when it *succeeded*: a station that moved while the form was open would be logged on a
+frequency the operator never saw.
 
 **Nothing incomplete is sent.** A malformed callsign, reference or frequency, or a missing
 report, stops the submission rather than producing an entry someone has to chase down.

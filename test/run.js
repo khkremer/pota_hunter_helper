@@ -172,48 +172,40 @@ section('logqso: reports follow a corrected mode');
   check('supplying a mode where there was none', follow('', 'SSB', '599', '599'), ['59', '59']);
 }
 
-section('acting on a spot: identity must survive a re-spot, but not a row change');
+section('acting on a spot: the row is checked, the feed is not');
 {
-  // The rule the LOG and QSY controls apply. Keyed on activator + reference, never on
-  // spotId: spotId names the most recent SPOT for an activation and changes every time
-  // anyone re-spots it, which for an RBN-fed CW station is every few minutes. A log
-  // form open for a minute spans several feed refreshes.
-  const keyOf = s => ({ activator: s.activator.toUpperCase(), reference: s.reference.toUpperCase() });
-  const verify = (feed, rowNow, want) => {
-    if (rowNow.activator !== want.activator || rowNow.reference !== want.reference) return 'row-changed';
-    const spot = feed.find(s => s.activator.toUpperCase() === want.activator
-                             && s.reference.toUpperCase() === want.reference);
-    return spot ? 'ok' : 'ended';
-  };
+  // The rule applied when a control is PRESSED. It asks one question - does this row
+  // still show the activation the button was drawn for - and deliberately does not
+  // consult the spot feed.
+  //
+  // Two things follow. A re-spot mints a new spotId for the same activation, so keying
+  // on spotId reported "that spot has expired" for a station plainly still on the air.
+  // And an activation leaving the list says nothing about whether a contact happened:
+  // working the last station of an activation, who then spots QRT, is ordinary.
+  const verify = (rowNow, want) =>
+    rowNow.activator === want.activator && rowNow.reference === want.reference ? 'ok' : 'row-changed';
 
-  const want = keyOf({ activator: 'K5KHK', reference: 'US-1234' });
-  const row = { activator: 'K5KHK', reference: 'US-1234' };
+  const want = { activator: 'K5KHK', reference: 'US-1234' };
+  check('unchanged row', verify({ activator: 'K5KHK', reference: 'US-1234' }, want), 'ok');
 
-  // The regression: the same activation, re-spotted, carries a NEW spotId. Keying on it
-  // reported "that spot has expired from the feed" for a station plainly still on the air.
-  check('re-spotted, so a new spotId — still the same activation',
-    verify([{ spotId: 999, activator: 'K5KHK', reference: 'US-1234' }], row, want), 'ok');
-  check('unchanged',
-    verify([{ spotId: 1, activator: 'K5KHK', reference: 'US-1234' }], row, want), 'ok');
-
-  // The dangerous case, and the reason any of this exists: the row was repopulated with
-  // a different activation while the form sat open.
+  // The dangerous case, and the only reason this check exists: the row was repopulated
+  // with a different activation between the button being drawn and being pressed.
   check('the row now shows another operator',
-    verify([{ spotId: 1, activator: 'K5KHK', reference: 'US-1234' }],
-           { activator: 'W1AW', reference: 'US-1234' }, want), 'row-changed');
+    verify({ activator: 'W1AW', reference: 'US-1234' }, want), 'row-changed');
   check('the row now shows another park',
-    verify([{ spotId: 1, activator: 'K5KHK', reference: 'US-1234' }],
-           { activator: 'K5KHK', reference: 'US-9999' }, want), 'row-changed');
+    verify({ activator: 'K5KHK', reference: 'US-9999' }, want), 'row-changed');
 
-  // Genuinely gone: no spot for that activation at all, which means it ended rather
-  // than that it was re-spotted.
-  check('the activation ended',
-    verify([{ spotId: 1, activator: 'W1AW', reference: 'US-0001' }], row, want), 'ended');
-
-  // The row is checked before the feed, because a changed row is the dangerous case and
-  // deserves the accurate message.
-  check('a changed row is reported as such, not as "ended"',
-    verify([], { activator: 'W1AW', reference: 'US-1234' }, want), 'row-changed');
+  // A form, once open, is self-contained: callsign, park, frequency, mode, reports,
+  // comment. Submitting consults neither the row nor the feed, so an activation ending
+  // mid-form cannot prevent a contact that happened from being recorded.
+  const submit = snapshot => ({ call: snapshot.activator, park: snapshot.reference });
+  const snapshot = { activator: 'K5KHK', reference: 'US-1234', frequency: '14032.4', mode: 'CW' };
+  check('the form logs its own snapshot, whatever the feed now says',
+    submit(snapshot), { call: 'K5KHK', park: 'US-1234' });
+  check('...and the frequency logged is the one that was shown',
+    (input => input.frequency || snapshot.frequency)({}), '14032.4');
+  check('...unless the operator corrected it',
+    (input => input.frequency || snapshot.frequency)({ frequency: '14032.9' }), '14032.9');
 }
 
 // ---------------------------------------------------------------- csv

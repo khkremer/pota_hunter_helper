@@ -142,7 +142,6 @@
       switch (result.state) {
         case 'logged':    say('ok', 'Logged.'); setTimeout(close, 900); break;
         case 'duplicate': say('warn', 'Already logged — the connector rejected it as a duplicate.'); break;
-        case 'changed':   say('bad', result.text); break;
         case 'invalid':   say('bad', 'Not sent: ' + result.problems.join('; ')); break;
         case 'disabled':  say('bad', 'Logging is switched off in the extension options.'); break;
         case 'too-old':   say('bad', 'Your connector is too old for this extension — update it.'); break;
