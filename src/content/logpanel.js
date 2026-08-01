@@ -46,6 +46,16 @@
     return { wrap, input };
   }
 
+  function checkbox(labelText, checked, hint) {
+    const wrap = el('label', 'phh-check');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.checked = !!checked;
+    wrap.append(input, el('span', 'phh-check-label', labelText));
+    if (hint) wrap.title = hint;
+    return { wrap, input };
+  }
+
   function close() {
     panel?.remove();
     panel = null;
@@ -113,6 +123,45 @@
     comment.wrap.classList.add('phh-field-wide');
     panel.append(comment.wrap);
 
+    // Re-spotting. Separate from logging because it goes somewhere else and says
+    // something different: the log comment records the park for your own records, the
+    // spot comment tells other hunters how you heard them and from where.
+    //
+    // The frequency and mode sent are the ones in this form, which is the point - an
+    // activator who mistypes their frequency stays invisible until someone who worked
+    // them corrects it.
+    let respot = null;
+    if (settings.enableRespot) {
+      respot = checkbox('Also re-spot', settings.respotDefault,
+        'Posts a spot to POTA using the frequency and mode above.');
+      const spotComment = field('Spot says',
+        self.PHH_SPOT.buildComment(settings.respotTemplate, {
+          rst: rstS.input.value, qth: settings.myQth, grid: settings.myGrid
+        }), { size: 22 });
+      spotComment.wrap.classList.add('phh-field-wide');
+
+      // Shown and editable before it goes out - nothing is composed invisibly and
+      // published on the operator's behalf.
+      const sync = () => {
+        spotComment.wrap.style.display = respot.input.checked ? '' : 'none';
+      };
+      respot.input.addEventListener('change', sync);
+      // The report is what the spot comment is mostly about, so keep them together
+      // until the operator edits the comment themselves.
+      let commentTouched = false;
+      spotComment.input.addEventListener('input', () => { commentTouched = true; });
+      rstS.input.addEventListener('input', () => {
+        if (commentTouched) return;
+        spotComment.input.value = self.PHH_SPOT.buildComment(settings.respotTemplate, {
+          rst: rstS.input.value, qth: settings.myQth, grid: settings.myGrid
+        });
+      });
+      sync();
+
+      panel.append(respot.wrap, spotComment.wrap);
+      respot.comment = spotComment.input;
+    }
+
     const status = el('div', 'phh-panel-status');
     panel.append(status);
 
@@ -134,14 +183,33 @@
         txPower: pwr.input.value,
         comment: comment.input.value,
         frequency: freq.input.value,
-        mode: mode.input.value
+        mode: mode.input.value,
+        respot: !!respot?.input.checked,
+        spotComment: respot ? respot.comment.value : ''
       });
       logBtn.disabled = false;
 
       const say = (cls, text) => { status.className = 'phh-panel-status ' + cls; status.textContent = text; };
+
+      // Logging and spotting succeed or fail independently, and are reported that way:
+      // a failed spot must never suggest the contact was not logged.
+      const spotNote = {
+        spotted: ' Re-spotted.',
+        'too-soon': ' Not re-spotted — already spotted in the last few minutes.',
+        invalid: ` Not re-spotted: ${(result.spot?.problems || []).join('; ')}`,
+        disabled: '',
+        expired: ' Not re-spotted — your pota.app session expired.',
+        'signed-out': ' Not re-spotted — not signed in to pota.app.',
+        unreachable: ' Not re-spotted — could not reach POTA.',
+        failed: ` Not re-spotted: ${result.spot?.text || 'POTA refused it'}`
+      }[result.spot?.state] ?? '';
+
       switch (result.state) {
-        case 'logged':    say('ok', 'Logged.'); setTimeout(close, 900); break;
-        case 'duplicate': say('warn', 'Already logged — the connector rejected it as a duplicate.'); break;
+        case 'logged':
+          say(result.spot && result.spot.state !== 'spotted' ? 'warn' : 'ok', 'Logged.' + spotNote);
+          if (!result.spot || result.spot.state === 'spotted') setTimeout(close, 1400);
+          break;
+        case 'duplicate': say('warn', 'Already logged — the connector rejected it as a duplicate.' + spotNote); break;
         case 'invalid':   say('bad', 'Not sent: ' + result.problems.join('; ')); break;
         case 'disabled':  say('bad', 'Logging is switched off in the extension options.'); break;
         case 'too-old':   say('bad', 'Your connector is too old for this extension — update it.'); break;

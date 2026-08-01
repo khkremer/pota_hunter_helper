@@ -398,6 +398,79 @@ check('a connector with no radio offers only qso',
   CO.interpretHealth(200, '{"ok":true,"capabilities":["qso"]}').capabilities, ['qso']);
 check('health on an old connector', CO.interpretHealth(404, '').state, 'too-old');
 
+// ---------------------------------------------------------------- spot (writes to POTA)
+load('../src/lib/spot.js');
+const SP = self.PHH_SPOT;
+
+section('spot: the comment other hunters read');
+check('report and location', SP.buildComment('{rst} in {qth}', { rst: '599', qth: 'WNY' }), '599 in WNY');
+// Brackets are a convention already present in the live feed.
+check('bracketed', SP.buildComment('[{rst} in {qth}]', { rst: '579', qth: 'WNY' }), '[579 in WNY]');
+check('grid instead of a name', SP.buildComment('{rst} in {grid}', { rst: '599', grid: 'FN13' }), '599 in FN13');
+check('a missing value leaves no double space', SP.buildComment('{rst} in {qth}', { rst: '599' }), '599 in');
+check('empty template', SP.buildComment('', { rst: '599' }), '');
+
+section('spot: validation, because a spot is public');
+{
+  const ok = { activator: 'KG1A', spotter: 'K5KHK', frequency: '7044', reference: 'US-6305', mode: 'CW' };
+  check('a good spot', SP.validate(ok, bandFor), []);
+  check('no mode', SP.validate({ ...ok, mode: '' }, bandFor), ['no mode']);
+  check('reference malformed', SP.validate({ ...ok, reference: 'nope' }, bandFor), ['park reference looks wrong']);
+  // Without a spotter the spot would be unattributed or wrongly attributed.
+  check('our callsign not known yet', SP.validate({ ...ok, spotter: '' }, bandFor), ['your callsign is not known yet']);
+  // A backstop for gross errors, not a typo detector: MHz typed into a kHz field lands
+  // in no band at all.
+  check('MHz in a kHz field is refused',
+    SP.validate({ ...ok, frequency: '141950' }, bandFor).length, 1);
+  check('a corrected frequency passes', SP.validate({ ...ok, frequency: '7043.3' }, bandFor), []);
+  // But it cannot catch every typo: 7043.3 mistyped as 70433 is 70.433 MHz, which is
+  // the 4 m band and a real allocation in parts of Europe. Seeing and editing the value
+  // in the dialog is the actual guard (DR-5.5).
+  check('a typo that lands in a real band is NOT caught',
+    SP.validate({ ...ok, frequency: '70433' }, bandFor), []);
+}
+
+section('spot: the request body, against the captured one');
+{
+  const built = SP.buildSpot({ activator: 'kg1a', spotter: 'k5khk', frequency: '7043.3',
+                               reference: 'us-6305', mode: 'cw', comments: '599 in WNY' }, bandFor);
+  check('endpoint', built.url, 'https://api.pota.app/spot');
+  // Matches the shape captured from the site, except for `source`.
+  check('body', built.body, {
+    activator: 'KG1A', spotter: 'K5KHK', frequency: '7043.3', reference: 'US-6305',
+    mode: 'CW', source: 'Pota Hunter Helper', comments: '599 in WNY'
+  });
+  // NOT "Web", which is what the site sends. Third-party tools name themselves, and
+  // `source` is what distinguishes a human spot from an automatic one.
+  check('the extension names itself', built.body.source, 'Pota Hunter Helper');
+  check('frequency stays a kHz string', built.body.frequency, '7043.3');
+  check('a refused spot yields no body', SP.buildSpot({ activator: 'KG1A', spotter: 'K5KHK',
+    frequency: '141950', reference: 'US-1', mode: 'CW' }, bandFor).body, undefined);
+}
+
+section('spot: reading the reply');
+check('spotted', SP.interpret(200, '[{"spotId":1}]').state, 'spotted');
+// The reply is the whole refreshed list, so a spot also returns current data.
+check('the fresh list comes back', SP.interpret(200, '[{"spotId":1},{"spotId":2}]').spots.length, 2);
+check('a spot with an unreadable reply still went out', SP.interpret(200, 'not json').state, 'spotted');
+check('not signed in', SP.interpret(403, '').state, 'unauthorised');
+check('POTA refused it, message kept', SP.interpret(400, '{"message":"bad frequency"}').text, 'bad frequency');
+
+section('spot: the same activation is not spotted twice in a few minutes');
+{
+  const t0 = 1_700_000_000_000;
+  let recent = {};
+  check('first time', SP.spottedRecently(recent, 'KG1A', 'US-6305', t0), false);
+  recent = SP.rememberSpot(recent, 'KG1A', 'US-6305', t0);
+  check('a moment later', SP.spottedRecently(recent, 'KG1A', 'US-6305', t0 + 1000), true);
+  check('case does not matter', SP.spottedRecently(recent, 'kg1a', 'us-6305', t0 + 1000), true);
+  check('a different activation is unaffected', SP.spottedRecently(recent, 'W1AW', 'US-6305', t0 + 1000), false);
+  check('once the window passes', SP.spottedRecently(recent, 'KG1A', 'US-6305', t0 + 6 * 60_000), false);
+  // Otherwise this would grow for as long as the browser is open.
+  check('stale entries are pruned',
+    Object.keys(SP.rememberSpot(recent, 'W1AW', 'US-1', t0 + 6 * 60_000)), ['W1AW|US-1']);
+}
+
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 

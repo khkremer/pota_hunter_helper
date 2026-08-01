@@ -205,6 +205,40 @@ The vocabularies do not line up, and bridging them is the substance of this feat
 A frequency in no amateur band is **not** refused — it is your radio and your call — but
 the control is marked and says so rather than tuning there silently.
 
+## Re-spotting — the one write to POTA
+
+Everything else in this extension reads. A re-spot is published: other hunters act on it
+and it lands on the activator's record. That shapes every decision here.
+
+**It is never a side effect of logging.** A checkbox in the log form, off until enabled,
+ticked per contact, with the exact comment that will be sent shown and editable. Nothing
+is composed invisibly and published on the operator's behalf.
+
+**It sends the frequency and mode from the form**, which is the entire point. An activator
+who mistypes their frequency — `70433` for `7043.3` — is invisible until someone who
+worked them corrects it. That correction is worth more to the community than the log entry
+is to the operator.
+
+**The extension names itself.** `source` is sent as `Pota Hunter Helper`, not `Web` as the
+site sends. Third-party tools name themselves in the live feed, and `source` is what
+distinguishes a human spot from an automatic one — including in this extension's own
+indicators. Claiming to be the website would be a small lie with visible consequences.
+
+**The spotter comes from the session token**, not a setting, so a spot cannot be
+attributed to a callsign that is not the operator's.
+
+**The same activation cannot be re-spotted twice within five minutes.** The second adds
+nothing and pushes other activations down the list.
+
+**A bandless frequency is refused.** This is a backstop for gross errors, not a typo
+detector: `14195.0` mistyped as `141950` lands in no band, but `7043.3` as `70433` lands
+in 4 m, a real allocation in parts of Europe. The actual guard is that the operator sees
+and can edit the value before it goes out.
+
+**Logging and spotting succeed or fail independently** and are reported separately. A
+failed spot must never suggest the contact was not logged; a contact already in the log
+is still worth spotting.
+
 ## Exporting
 
 The CSV output is RFC 4180, not `JSON.stringify` per field. The two agree on ordinary

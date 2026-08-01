@@ -146,6 +146,35 @@
         the cursor after it. A park spanning several regions lists them all.</span></span></label>
   </fieldset>
 
+  <fieldset>
+    <legend>Re-spotting</legend>
+    <p class="hint" style="margin:0 0 10px">The only thing this extension writes to POTA.
+      A spot is public — other hunters act on it and it lands on the activator's record —
+      so it is never automatic: you tick it per contact, having seen exactly what will
+      be sent.</p>
+
+    <label><input type="checkbox" data-key="enableRespot">
+      <span><span class="name">Offer to re-spot from the log form</span>
+      <span class="hint">Uses the frequency and mode <em>in the form</em>, so a correction you
+        make is what other hunters see. An activator who mistypes their frequency stays
+        invisible until someone who worked them fixes it.</span></span></label>
+
+    <p style="margin:10px 0 0">
+      <label style="display:inline-flex;gap:6px;align-items:center;padding:0;flex-wrap:wrap">
+        <span class="hint">Spot comment</span>
+        <input type="text" data-key="respotTemplate" size="20" placeholder="{rst} in {qth}">
+        <span class="hint">&nbsp;my location</span>
+        <input type="text" data-key="myQth" size="8" placeholder="WNY">
+        <span class="hint">&nbsp;my grid</span>
+        <input type="text" data-key="myGrid" size="8" placeholder="FN13">
+      </label>
+    </p>
+    <p class="hint" style="margin:4px 0 0"><code>{rst}</code> is the report you sent —
+      your assessment of their signal. <code>{qth}</code> and <code>{grid}</code> are
+      yours, above. <code>{rst} in {qth}</code> gives <code>599 in WNY</code>;
+      <code>[{rst} in {grid}]</code> gives <code>[599 in FN13]</code>.</p>
+  </fieldset>
+
   <p id="saved">Saved.</p>
 
   <script src="lib/settings.js"></script>

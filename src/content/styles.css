@@ -201,3 +201,7 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
 
 .phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; }
 .phh-flash-bad { background: #b3261e !important; color: #fff !important; }
+
+.phh-check { display: flex; gap: 7px; align-items: center; margin-top: 10px; cursor: pointer; }
+.phh-check input { margin: 0; }
+.phh-check-label { font-size: 13px; }

@@ -68,6 +68,20 @@ sometimes wrong.
 CW and the data modes are configurable, since rigs disagree on names: one wants `USB` for
 FT8, another `PKTUSB` or `DATA-U`, and CW may need `CWR`.
 
+## Re-spotting
+
+The log form can also re-spot the activation — **using the frequency and mode you
+corrected**, which is the point: an activator who mistypes their frequency is invisible
+until someone who worked them fixes it.
+
+It is off until you enable it, ticked per contact rather than following automatically from
+logging, and the comment that will be posted is shown and editable first. You configure
+what it says: `{rst} in {qth}` gives `599 in WNY`, `[{rst} in {grid}]` gives `[599 in FN13]`.
+
+This is the only thing the extension writes to POTA. Spots are attributed to your callsign
+from your existing session, identified as coming from this extension rather than from the
+website, and the same activation will not be spotted twice within a few minutes.
+
 ## Exporting your log
 
 The options page downloads your complete hunter QSO log as a CSV file, one row per

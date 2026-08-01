@@ -9,7 +9,7 @@
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
               'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
-              'lib/proxy.js', 'lib/connector.js');
+              'lib/proxy.js', 'lib/connector.js', 'lib/spot.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -24,6 +24,7 @@ const SPOTS_CACHE_MS = 20_000;
 // (DR-3.1). Held in storage rather than memory because the worker gets evicted.
 const HUNTED_TTL_MS = 12 * 60 * 60 * 1000;
 const HUNTED_KEY = 'huntedCache';
+const RECENT_SPOTS_KEY = 'recentSpots';
 
 let spotCache = { at: 0, spots: null, inflight: null };
 let huntedInflight = null;
@@ -291,6 +292,55 @@ chrome.runtime.onConnect.addListener(port => {
   if (port.name === 'exportHunterLog') exportHunterLog(port);
 });
 
+// --- re-spotting (the one write to POTA) -------------------------------------
+//
+// A spot is public: other hunters act on it and it lands on the activator's record.
+// So it is never a side effect of logging - the operator asks for it, per contact,
+// having seen exactly what will be sent.
+
+async function respot(msg) {
+  const settings = await self.PHH_SETTINGS.load();
+  if (!settings.enableRespot) return { state: 'disabled' };
+
+  const { token } = await readToken(msg.token, msg.source);
+  if (!token) return { state: 'signed-out' };
+  if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
+
+  // The spotter is whoever the session belongs to. Taking it from the token rather than
+  // a setting means a spot cannot be attributed to a callsign that is not yours.
+  const spotter = self.PHH_JWT.decodePayload(token)?.['pota:callsign'];
+
+  const { [RECENT_SPOTS_KEY]: recent = {} } = await chrome.storage.local.get(RECENT_SPOTS_KEY);
+  if (self.PHH_SPOT.spottedRecently(recent, msg.spot.activator, msg.spot.reference)) {
+    return { state: 'too-soon' };
+  }
+
+  const built = self.PHH_SPOT.buildSpot({ ...msg.spot, spotter }, self.PHH_BANDS.bandFor);
+  if (built.problems) return { state: 'invalid', problems: built.problems };
+
+  let res;
+  try {
+    res = await fetch(built.url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', authorization: token,
+                 accept: 'application/json, text/plain, */*' },
+      body: JSON.stringify(built.body)
+    });
+  } catch (err) {
+    return { state: 'unreachable', text: String(err.message || err) };
+  }
+
+  const result = self.PHH_SPOT.interpret(res.status, await res.text().catch(() => ''));
+  if (result.state === 'spotted') {
+    await chrome.storage.local.set({
+      [RECENT_SPOTS_KEY]: self.PHH_SPOT.rememberSpot(recent, msg.spot.activator, msg.spot.reference)
+    });
+    // The reply is the whole refreshed list, so the spot cache can be updated for free.
+    if (result.spots) spotCache = { at: Date.now(), spots: result.spots, inflight: null };
+  }
+  return { state: result.state, text: result.text, sent: built.body };
+}
+
 // --- messaging ---------------------------------------------------------------
 
 const handlers = {
@@ -300,7 +350,8 @@ const handlers = {
   logQso: msg => logQso(msg).then(result => ({ ok: true, result })),
   qsy: msg => qsy(msg).then(result => ({ ok: true, result })),
   pingProxy: () => pingProxy().then(result => ({ ok: true, result })),
-  connector: msg => checkConnector({ force: !!msg.force }).then(status => ({ ok: true, status }))
+  connector: msg => checkConnector({ force: !!msg.force }).then(status => ({ ok: true, status })),
+  respot: msg => respot(msg).then(result => ({ ok: true, result }))
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

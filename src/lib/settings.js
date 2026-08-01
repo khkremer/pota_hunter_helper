@@ -41,6 +41,16 @@
     proxyPort: '8073',
     // Prefill the comment with the park's reference, region and name.
     prefillParkComment: true,
+
+    // Re-spotting from the log form. This is the one thing the extension writes to
+    // POTA, and a spot is public, so it is off until asked for and confirmed per
+    // contact rather than following automatically from logging.
+    enableRespot: false,
+    // What other hunters read. {rst} is the report you sent - your assessment of their
+    // signal - and {qth}/{grid} are yours, below.
+    respotTemplate: '{rst} in {qth}',
+    myQth: '',
+    myGrid: '',
     // Remembered between contacts, since it rarely changes within a session (FR-5.4).
     lastTxPower: ''
   };

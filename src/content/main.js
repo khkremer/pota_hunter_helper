@@ -433,7 +433,25 @@
       };
       const res = await ask({ type: 'logQso', spot: record, input });
       if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
-      return { ...res.result, where: PHH_CONNECTOR.base(settings) };
+
+      // Spotting is attempted after logging and reported separately. The two are
+      // independent: a spot that fails must not suggest the contact was not logged,
+      // and a contact that was already in the log is still worth spotting.
+      let spot = null;
+      if (input.respot) {
+        const sr = await ask({
+          type: 'respot',
+          token: localToken().token,
+          source: localToken().source,
+          spot: {
+            activator: record.activator, reference: record.reference,
+            frequency: record.frequency, mode: record.mode,
+            comments: input.spotComment
+          }
+        });
+        spot = sr?.ok ? sr.result : { state: 'failed', text: 'The extension worker did not respond.' };
+      }
+      return { ...res.result, spot, where: PHH_CONNECTOR.base(settings) };
     }, anchor);
   }
 
