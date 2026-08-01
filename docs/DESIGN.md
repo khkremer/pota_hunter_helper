@@ -61,6 +61,14 @@ In the tabular layout, annotations get a **column of their own**. Every cell the
 renders is `no-wrap`, and the park cell adds a fixed width and an ellipsis, so anything
 injected into an existing cell is clipped and overlaps the park name.
 
+That cell's position is **re-asserted on every pass**, for every row, including rows whose
+content has not changed. A foreign node inside a container the site's framework manages
+can be moved when it re-patches: observed after a night of refreshes with the cell sitting
+at index 1, so the chips rendered in the activator column and every real column shifted
+right. Nothing put it back, because mounting only ran when a badge was first created. The
+check is a property comparison, and appending a node already in the tree moves it — so the
+repair cannot duplicate anything.
+
 ## Indicators
 
 **Needed park** is a set-membership test against your hunted references.

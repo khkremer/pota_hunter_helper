@@ -466,6 +466,19 @@ section('adapter: where annotations are mounted');
   found.adapter.mount(row); found.adapter.mount(row);
   check('table: mount is idempotent', row.cells.length, before + 1);
 
+  // The site's framework can move a foreign node while re-patching a row. Observed
+  // live after a night of refreshes: the cell had drifted to index 1, so the chips
+  // rendered in the activator column and every real column shifted right. Nothing ever
+  // put it back, because mount only ran when a badge was first created.
+  row.children.splice(row.children.indexOf(cell), 1);   // pull it out of place...
+  row.children.splice(1, 0, cell);                      // ...and drop it at index 1
+  check('table: displaced cell is no longer last', row.cells[row.cells.length - 1] === cell, false);
+  found.adapter.mount(row);
+  check('table: mount puts it back at the end', row.cells[row.cells.length - 1] === cell, true);
+  check('table: repairing moves rather than duplicates', row.cells.length, before + 1);
+  check('table: extraction is unaffected by the repair',
+    found.adapter.extract(row), { activator: 'F4NBH/P', reference: 'FR-6058' });
+
   // Our own cell is appended, so it must not disturb the park-cell index that
   // extract() relies on.
   check('table: extraction still correct after mounting',

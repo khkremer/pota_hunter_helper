@@ -356,6 +356,12 @@
           continue;
         }
 
+        // Re-assert where our annotations live, on every row, every pass - including
+        // rows whose content has not changed. The site's framework can move a foreign
+        // node while re-patching a row, and nothing else would ever put it back. Cheap:
+        // a property comparison unless something has actually moved.
+        bound.adapter.mount(row);
+
         // Identity stamp, not badge-presence, is the only safe skip condition (FR-1.8).
         // The settings generation is folded in so a preference change re-renders
         // rows whose spot has not otherwise changed.

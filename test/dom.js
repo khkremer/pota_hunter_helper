@@ -27,6 +27,10 @@ class Node {
   set className(v) { this.attrs.class = String(v); }
 
   appendChild(child) {
+    // As the real DOM does: appending a node already in the tree moves it rather than
+    // duplicating it. The adapters rely on this to repair a displaced cell.
+    const at = this.children.indexOf(child);
+    if (at !== -1) this.children.splice(at, 1);
     child.parentElement = this;
     this.children.push(child);
     return child;

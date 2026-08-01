@@ -68,6 +68,18 @@
         cell = document.createElement('td');
         cell.className = 'phh-cell';
         row.appendChild(cell);
+      } else if (cell !== row.lastElementChild) {
+        // Put it back at the end.
+        //
+        // Our cell lives inside a row the site's framework manages. When that framework
+        // re-patches the row it inserts its own cells relative to the nodes it knows
+        // about, and a foreign node among them can end up anywhere - observed after a
+        // night of refreshes with the cell sitting at index 1, so the chips rendered in
+        // the activator column and every real column shifted right.
+        //
+        // Appending a node already in the tree moves it, so this is a repair, not a
+        // duplicate. Guarded because it runs for every row on every pass.
+        row.appendChild(cell);
       }
       return cell;
     }
