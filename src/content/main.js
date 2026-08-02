@@ -437,21 +437,25 @@
       // Spotting is attempted after logging and reported separately. The two are
       // independent: a spot that fails must not suggest the contact was not logged,
       // and a contact that was already in the log is still worth spotting.
-      let spot = null;
+      //
+      // Named spotResult, not spot: `spot` is this function's own parameter, and
+      // declaring it again here put the spread above into the temporal dead zone.
+      let spotResult = null;
       if (input.respot) {
+        const { token, source } = localToken();
         const sr = await ask({
           type: 'respot',
-          token: localToken().token,
-          source: localToken().source,
+          token, source,
           spot: {
             activator: record.activator, reference: record.reference,
             frequency: record.frequency, mode: record.mode,
             comments: input.spotComment
           }
         });
-        spot = sr?.ok ? sr.result : { state: 'failed', text: 'The extension worker did not respond.' };
+        spotResult = sr?.ok ? sr.result
+          : { state: 'failed', text: 'The extension worker did not respond.' };
       }
-      return { ...res.result, spot, where: PHH_CONNECTOR.base(settings) };
+      return { ...res.result, spot: spotResult, where: PHH_CONNECTOR.base(settings) };
     }, anchor);
   }
 

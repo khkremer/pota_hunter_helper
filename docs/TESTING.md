@@ -59,6 +59,13 @@ The same applies to anything visual. Clipped chips, a wrong cursor, a hover stat
 made a control vanish — none were caught by any test, because they only exist in a
 rendered browser.
 
+**Content-script callbacks are not exercised either.** `node --check` parses but does not
+run, so a runtime error reachable only by pressing a button — a variable shadowing a
+parameter, say — passes every check here and fails in the browser. The mitigation is that
+those paths now fail *loudly*: the log form catches anything thrown by its submit handler,
+reports it, and re-enables itself, rather than sitting on "Sending…" with the real error
+visible only in the console.
+
 ## Diagnostics
 
 Content scripts run in an isolated world, so `PHH_STATS` is **not** visible from the

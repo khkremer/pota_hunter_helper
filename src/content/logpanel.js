@@ -177,16 +177,26 @@
       logBtn.disabled = true;
       status.textContent = 'Sending…';
       status.className = 'phh-panel-status';
-      const result = await submit({
-        rstSent: rstS.input.value,
-        rstRcvd: rstR.input.value,
-        txPower: pwr.input.value,
-        comment: comment.input.value,
-        frequency: freq.input.value,
-        mode: mode.input.value,
-        respot: !!respot?.input.checked,
-        spotComment: respot ? respot.comment.value : ''
-      });
+
+      // A throwing submit used to leave the button disabled and the status stuck on
+      // "Sending…" for ever, with the real error visible only in the console. Whatever
+      // goes wrong, the form has to become usable again and say something.
+      let result;
+      try {
+        result = await submit({
+          rstSent: rstS.input.value,
+          rstRcvd: rstR.input.value,
+          txPower: pwr.input.value,
+          comment: comment.input.value,
+          frequency: freq.input.value,
+          mode: mode.input.value,
+          respot: !!respot?.input.checked,
+          spotComment: respot ? respot.comment.value : ''
+        });
+      } catch (err) {
+        console.error('[PHH] logging failed:', err);
+        result = { state: 'failed', text: `Something went wrong: ${err.message || err}` };
+      }
       logBtn.disabled = false;
 
       const say = (cls, text) => { status.className = 'phh-panel-status ' + cls; status.textContent = text; };
