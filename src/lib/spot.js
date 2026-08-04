@@ -17,7 +17,7 @@
   // and `source` is what tells a human spot from an automatic one, including in this
   // extension's own indicators. Claiming to be the website would be a small lie with
   // visible consequences.
-  const SOURCE = 'Pota Hunter Helper';
+  const SOURCE = 'POTA Hunter Helper';
 
   // The same activation should not be re-spotted twice in a few minutes: the second adds
   // nothing and pushes other activations down the list.
@@ -37,7 +37,7 @@
   function validate({ activator, reference, frequency, mode, spotter }, bandFor) {
     const problems = [];
     if (!/^[A-Z0-9/]{3,}$/i.test(activator || '')) problems.push('callsign looks wrong');
-    if (!/^[A-Z0-9]{1,3}-\d+$/i.test(reference || '')) problems.push('park reference looks wrong');
+    if (!self.PHH_PARKS.isReference(reference)) problems.push('park reference looks wrong');
     if (!String(mode || '').trim()) problems.push('no mode');
     // Without this the spotter field would be blank or wrong, and a spot is attributed.
     if (!/^[A-Z0-9/]{3,}$/i.test(spotter || '')) problems.push('your callsign is not known yet');

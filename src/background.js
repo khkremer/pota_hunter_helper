@@ -8,7 +8,7 @@
 // note above readToken for why the cookie store is not used.
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
-              'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
+              'lib/parks.js', 'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
               'lib/proxy.js', 'lib/connector.js', 'lib/spot.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';

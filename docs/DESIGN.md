@@ -219,7 +219,7 @@ who mistypes their frequency — `70433` for `7043.3` — is invisible until som
 worked them corrects it. That correction is worth more to the community than the log entry
 is to the operator.
 
-**The extension names itself.** `source` is sent as `Pota Hunter Helper`, not `Web` as the
+**The extension names itself.** `source` is sent as `POTA Hunter Helper`, not `Web` as the
 site sends. Third-party tools name themselves in the live feed, and `source` is what
 distinguishes a human spot from an automatic one — including in this extension's own
 indicators. Claiming to be the website would be a small lie with visible consequences.

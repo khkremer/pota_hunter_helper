@@ -1,8 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "Pota Hunter Helper",
+  "name": "POTA Hunter Helper",
   "version": "0.3.0",
   "description": "Annotates the POTA.app spot list with information hunters need at a glance.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
   "permissions": [
     "storage"
   ],
@@ -29,6 +35,7 @@
       "js": [
         "src/lib/settings.js",
         "src/lib/bands.js",
+        "src/lib/parks.js",
         "src/lib/spotinfo.js",
         "src/lib/hunted.js",
         "src/lib/logqso.js",

@@ -1,0 +1,23 @@
+<!--
+  POTA Hunter Helper — full-detail mark, used for the 128px and 48px icons.
+
+  The vertical stroke is both a mast and a trunk; the three arcs read as waves
+  radiating from the tip AND as the tiers of a conifer. Park plus radio in one
+  shape. Deliberately not a tree inside a circle, which is POTA's own logo —
+  this extension is not affiliated with POTA.
+
+  Green is #2e7d32, one step lighter than the #1b5e20 of the NEW PARK chip:
+  the chip green goes muddy against Chrome's dark toolbar (#35363a).
+
+  Below 48px the three arcs merge into a blob. Small sizes use mark-small.svg
+  instead — see build.sh. Don't collapse the two files into one.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect x="0" y="0" width="128" height="128" rx="28" fill="#2e7d32"/>
+  <g fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round">
+    <path d="M64 20 V108"/>
+    <path d="M44 52 Q64 20 84 52"/>
+    <path d="M33 74 Q64 42 95 74"/>
+    <path d="M22 96 Q64 64 106 96"/>
+  </g>
+</svg>

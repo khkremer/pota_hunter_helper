@@ -38,7 +38,7 @@
     const problems = [];
     if (!spot) return ['no spot'];
     if (!/^[A-Z0-9/]{3,}$/i.test(spot.activator || '')) problems.push('callsign looks wrong');
-    if (!/^[A-Z0-9]{1,3}-\d+$/i.test(spot.reference || '')) problems.push('park reference looks wrong');
+    if (!self.PHH_PARKS.isReference(spot.reference)) problems.push('park reference looks wrong');
     if (khzToHz(spot.frequency) === null) problems.push('frequency is not a number');
     if (!String(spot.mode || '').trim()) problems.push('no mode');
     if (!String(input.rstSent || '').trim()) problems.push('no report sent');

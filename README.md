@@ -1,4 +1,4 @@
-# Pota Hunter Helper
+# POTA Hunter Helper
 
 A Chrome extension for [POTA.app](https://pota.app) that shows, at a glance, which spots
 are worth chasing — and then tunes your radio to one and logs the contact.

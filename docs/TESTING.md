@@ -69,7 +69,7 @@ visible only in the console.
 ## Diagnostics
 
 Content scripts run in an isolated world, so `PHH_STATS` is **not** visible from the
-console's default `top` context. Either switch the console's context dropdown to **Pota
+console's default `top` context. Either switch the console's context dropdown to **POTA
 Hunter Helper**, or read the copy mirrored onto the DOM, which works anywhere:
 
 ```js

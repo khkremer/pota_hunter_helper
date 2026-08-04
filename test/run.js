@@ -44,6 +44,32 @@ check('sorted', ['70CM','2M','10M','160M','1.25M','20M','6M'].sort(compareBands)
       ['160M','20M','10M','6M','2M','1.25M','70CM']);
 
 // ---------------------------------------------------------------- spotinfo
+// ---------------------------------------------------------------- parks
+load('../src/lib/parks.js');
+const PK = self.PHH_PARKS;
+
+section('parks: what counts as a park reference');
+{
+  check('an ordinary reference', PK.isReference('US-6305'), true);
+  check('a short prefix', PK.isReference('K-0001'), true);
+  check('a numeric prefix', PK.isReference('4X-0012'), true);
+  // POTA's designated test park. Deliberately shaped unlike a real reference.
+  check('the test park', PK.isReference('K-TEST'), true);
+  check('case does not matter', PK.isReference('k-test'), true);
+  check('surrounding space is trimmed', PK.isReference('  K-TEST '), true);
+
+  // TEST is the ONLY non-numeric suffix. This guard is the last thing between a typo
+  // and a public write, so everything else stays rejected.
+  check('not any word', PK.isReference('K-TESTING'), false);
+  check('not a partial match', PK.isReference('K-TESTX'), false);
+  check('not another word entirely', PK.isReference('US-PARK'), false);
+  check('no suffix at all', PK.isReference('K-'), false);
+  check('no prefix at all', PK.isReference('TEST'), false);
+  check('a prefix that is too long', PK.isReference('USAA-1234'), false);
+  check('nothing', PK.isReference(''), false);
+  check('undefined', PK.isReference(undefined), false);
+}
+
 load('../src/lib/spotinfo.js');
 const SI = self.PHH_SPOTINFO;
 
@@ -438,11 +464,11 @@ section('spot: the request body, against the captured one');
   // Matches the shape captured from the site, except for `source`.
   check('body', built.body, {
     activator: 'KG1A', spotter: 'K5KHK', frequency: '7043.3', reference: 'US-6305',
-    mode: 'CW', source: 'Pota Hunter Helper', comments: '599 in WNY'
+    mode: 'CW', source: 'POTA Hunter Helper', comments: '599 in WNY'
   });
   // NOT "Web", which is what the site sends. Third-party tools name themselves, and
   // `source` is what distinguishes a human spot from an automatic one.
-  check('the extension names itself', built.body.source, 'Pota Hunter Helper');
+  check('the extension names itself', built.body.source, 'POTA Hunter Helper');
   check('frequency stays a kHz string', built.body.frequency, '7043.3');
   check('a refused spot yields no body', SP.buildSpot({ activator: 'KG1A', spotter: 'K5KHK',
     frequency: '141950', reference: 'US-1', mode: 'CW' }, bandFor).body, undefined);

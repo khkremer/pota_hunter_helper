@@ -1,0 +1,18 @@
+<!--
+  POTA Hunter Helper — simplified mark, used for the 32px and 16px icons.
+
+  Same idea as mark.svg, drawn for a 16px grid: two arcs instead of three, and
+  a heavier stroke. Rendering mark.svg at 16px produces an illegible blob —
+  there is not enough room for three arcs plus the gaps between them.
+
+  Keep the two files in step: same green, same silhouette, same corner radius
+  (26 here against 28 there, so the smaller render keeps the same visual round).
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect x="0" y="0" width="128" height="128" rx="26" fill="#2e7d32"/>
+  <g fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round">
+    <path d="M64 24 V106"/>
+    <path d="M40 60 Q64 28 88 60"/>
+    <path d="M26 90 Q64 56 102 90"/>
+  </g>
+</svg>
