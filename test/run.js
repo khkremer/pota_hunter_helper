@@ -748,6 +748,41 @@ async function proxySections() {
   }
 }
 
+// ---------------------------------------------------------------- every file parses
+//
+// The weakest possible test, and it earns its place: options.js once shipped with `const
+// testBtn` declared twice in the same scope. That is a SyntaxError, so the whole file
+// never ran and NOTHING on the options page worked - while the suite below stayed green,
+// because it only ever loaded src/lib. A file the tests never touch is exactly where a
+// file-fatal error hides.
+//
+// This says nothing about behaviour. It only promises each file can be parsed at all.
+function parseSections() {
+  section('every source file parses');
+  const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+    const full = path.join(dir, e.name);
+    return e.isDirectory() ? walk(full) : (e.name.endsWith('.js') ? [full] : []);
+  });
+
+  const src = path.join(__dirname, '..', 'src');
+  const files = walk(src).sort();
+  // A wrong directory would otherwise pass silently with nothing to check.
+  check('found the source files', files.length > 0, true);
+
+  for (const file of files) {
+    let problem = null;
+    try {
+      // Wrapped the way a script is, so a top-level `return` is not mistaken for valid.
+      new (require('vm').Script)(fs.readFileSync(file, 'utf8'), { filename: file });
+    } catch (err) {
+      problem = String(err.message);
+    }
+    check(path.relative(src, file), problem, null);
+  }
+}
+
+parseSections();
+
 proxySections().then(() => {
   console.log(`\n${failed ? 'FAILED' : 'PASSED'} — ${passed} passed, ${failed} failed\n`);
   process.exit(failed ? 1 : 0);

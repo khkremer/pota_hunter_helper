@@ -72,6 +72,14 @@ suite can produce that. The pure consequences are tested — how an unresolved a
 confirmed against the feed, and that the repeat guard survives it — but the trigger is a
 browser scheduling decision. Only using the extension finds these.
 
+**Every source file is parsed, and that is all that check does.** `src/options.js` shipped
+with `const testBtn` declared twice in one scope. That is a `SyntaxError`, so the file never
+ran and *nothing* on the options page worked — including the self-test button meant to
+prove the re-spot confirmation path, which is why that path went unverified while a real
+defect sat in it. The suite stayed green throughout, because it only ever loaded `src/lib`.
+The parse section now walks all of `src/`. It promises nothing about behaviour; it promises
+each file can be parsed at all, which is the failure that hides best in an untested file.
+
 **Caches below the one you are bypassing are invisible here.** The confirmation fetch is
 correct in the suite and was correct against the live feed, and still failed in the browser,
 because `/v1/spots` is served `immutable, max-age=60` and the browser answered from its own
