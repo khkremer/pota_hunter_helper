@@ -1,23 +1,34 @@
 <!--
   POTA Hunter Helper — full-detail mark, used for the 128px and 48px icons.
 
-  The vertical stroke is both a mast and a trunk; the three arcs read as waves
-  radiating from the tip AND as the tiers of a conifer. Park plus radio in one
-  shape. Deliberately not a tree inside a circle, which is POTA's own logo —
-  this extension is not affiliated with POTA.
+  A conifer with signal arcs radiating from it: park plus radio, stated plainly.
+  Deliberately not a tree inside a circle, which is POTA's own logo — this
+  extension is not affiliated with POTA.
 
   Green is #2e7d32, one step lighter than the #1b5e20 of the NEW PARK chip:
   the chip green goes muddy against Chrome's dark toolbar (#35363a).
 
-  Below 48px the three arcs merge into a blob. Small sizes use mark-small.svg
-  instead — see build.sh. Don't collapse the two files into one.
+  The arcs are WHITE, not the pale green they began as. Against this background
+  white measures 5.13:1 and #a5d6a7 only 3.12:1, and that difference is the
+  whole icon at small sizes: the pale arcs turn to ghosts by 16px while the
+  white ones still read. Measured against renders, not guessed.
+
+  What white costs is that the arcs and the tree are now the same colour, so
+  anywhere they touch they fuse into one unreadable shape. The gap between the
+  innermost arc and the branch tips is therefore load-bearing — it is the only
+  thing keeping them separate. Don't close it to make the arcs bigger.
+
+  Four arcs plus those gaps do not fit a 16px grid. Small sizes use
+  mark-small.svg instead — see build.sh. Don't collapse the two files into one.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <rect x="0" y="0" width="128" height="128" rx="28" fill="#2e7d32"/>
-  <g fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round">
-    <path d="M64 20 V108"/>
-    <path d="M44 52 Q64 20 84 52"/>
-    <path d="M33 74 Q64 42 95 74"/>
-    <path d="M22 96 Q64 64 106 96"/>
+  <g fill="none" stroke="#ffffff" stroke-width="9" stroke-linecap="round">
+    <path d="M88 30 Q102 42 101 60"/>
+    <path d="M103 26 Q121 43 119 68"/>
+    <path d="M40 30 Q26 42 27 60"/>
+    <path d="M25 26 Q7 43 9 68"/>
   </g>
+  <path d="M64 22 L77 54 L70 54 L85 88 L43 88 L58 54 L51 54 Z" fill="#ffffff"/>
+  <rect x="58" y="86" width="12" height="23" rx="5" fill="#ffffff"/>
 </svg>

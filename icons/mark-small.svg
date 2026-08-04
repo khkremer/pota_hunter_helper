@@ -1,18 +1,24 @@
 <!--
   POTA Hunter Helper — simplified mark, used for the 32px and 16px icons.
 
-  Same idea as mark.svg, drawn for a 16px grid: two arcs instead of three, and
-  a heavier stroke. Rendering mark.svg at 16px produces an illegible blob —
-  there is not enough room for three arcs plus the gaps between them.
+  Same idea as mark.svg, drawn for a 16px grid. Rendering mark.svg at that size
+  gives four arcs about a pixel apart, which antialiasing turns to mush, and a
+  1.5px trunk that disappears. Three changes, all for the same reason:
 
-  Keep the two files in step: same green, same silhouette, same corner radius
-  (26 here against 28 there, so the smaller render keeps the same visual round).
+    - one arc a side instead of two, with the room that frees given to the gap
+    - a heavier stroke, 13 against 9
+    - a wider trunk, 16 against 12, so it survives as a trunk rather than a line
+
+  Keep the two files in step: same green, same silhouette, same gap between arc
+  and branch (see mark.svg for why that gap matters), and the same visual round
+  — rx 26 here against 28 there, because the smaller render needs slightly less.
 -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <rect x="0" y="0" width="128" height="128" rx="26" fill="#2e7d32"/>
-  <g fill="none" stroke="#ffffff" stroke-width="15" stroke-linecap="round">
-    <path d="M64 24 V106"/>
-    <path d="M40 60 Q64 28 88 60"/>
-    <path d="M26 90 Q64 56 102 90"/>
+  <g fill="none" stroke="#ffffff" stroke-width="13" stroke-linecap="round">
+    <path d="M91 32 Q107 46 105 70"/>
+    <path d="M37 32 Q21 46 23 70"/>
   </g>
+  <path d="M64 20 L79 54 L71 54 L88 90 L40 90 L57 54 L49 54 Z" fill="#ffffff"/>
+  <rect x="56" y="88" width="16" height="22" rx="6" fill="#ffffff"/>
 </svg>
