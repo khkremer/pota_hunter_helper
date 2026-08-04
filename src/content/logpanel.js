@@ -144,6 +144,14 @@
       // published on the operator's behalf.
       const sync = () => {
         spotComment.wrap.style.display = respot.input.checked ? '' : 'none';
+        // Ticking this makes the panel taller. It was placed against the height it had
+        // when it opened, so on a row near the bottom of the window the extra field
+        // pushed the buttons below the edge of the screen with no way to reach them.
+        // Anything that changes the height has to re-place it.
+        //
+        // Guarded because sync() also runs once before the panel is in the document,
+        // where every measurement would be zero.
+        if (panel?.isConnected) position(panel, anchor);
       };
       respot.input.addEventListener('change', sync);
       // The report is what the spot comment is mostly about, so keep them together

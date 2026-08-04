@@ -184,6 +184,16 @@ frequency the operator never saw.
 **Nothing incomplete is sent.** A malformed callsign, reference or frequency, or a missing
 report, stops the submission rather than producing an entry someone has to chase down.
 
+**The form is re-placed whenever its height changes, and can never outgrow the window.**
+It is anchored under the control that opened it and clamped into the viewport — but only
+against the height it had when it opened. Ticking *Also re-spot* reveals the spot comment
+and makes it taller, and on a row near the bottom of the window that pushed *Log contact*
+and *Cancel* off the bottom of the screen, unreachable, with a filled-in form on display.
+So the toggle re-places it. Placement alone is not enough either: a panel taller than the
+window cannot be fitted into it by moving, so the panel also carries a `max-height` of the
+viewport and scrolls inside itself. The actions row has to stay reachable in every case —
+it is the only way to submit or cancel.
+
 Frequency and mode are editable because both are chosen by whoever posted the spot and
 both are sometimes wrong — an SSB spot that is really CW, a frequency drifted by an
 automatic re-spot. Some spots carry no mode at all; the form is where that is supplied,

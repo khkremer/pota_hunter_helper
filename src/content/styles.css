@@ -132,6 +132,13 @@ button.phh-log {
   position: fixed;
   z-index: 2147483000;
   min-width: 320px;
+  /* A backstop for any reason the panel is taller than the window - a short window, a
+     zoomed page, a future field. Placement alone cannot save it there: clamping the top
+     edge on a panel taller than the viewport still leaves the actions row off the bottom,
+     and those are the only way to submit or cancel. The 16px matches the 8px margin
+     placement keeps on each side. */
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 12px 14px;
   border-radius: 10px;
   border: 1px solid rgba(128, 128, 128, .4);
