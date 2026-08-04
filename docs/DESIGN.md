@@ -239,6 +239,71 @@ and can edit the value before it goes out.
 failed spot must never suggest the contact was not logged; a contact already in the log
 is still worth spotting.
 
+**An unanswered POST is reported as unknown, never as failure — and then resolved by
+looking.** A service worker can be shut down with the request still in flight, because a
+`fetch` is not an extension API call and so does not reset the worker's idle timer. The
+page sees `The message port closed before a response was received` and has no idea
+whether the spot went out. Reported in Vivaldi, and it lands on re-spotting rather than
+logging because `POST /spot` is the heaviest call the extension makes — POTA answers it
+with the whole refreshed spot list — while the connector is on localhost and replies at
+once.
+
+Three things follow, and they are load-bearing together:
+
+- The worker is held up by touching an extension API on an interval while the request is
+  in flight, and the request is bounded so it settles rather than hanging.
+- The repeat guard is recorded **before** the request goes out, not after it succeeds. If
+  the outcome is unknown the spot may well have landed, and stopping a second one is
+  exactly what that guard is for. It is rolled back on a definite refusal so a spot POTA
+  actually rejected can be retried at once.
+- An unresolved attempt is **confirmed against the public feed** rather than guessed at.
+  This is a fresh worker call, which is what makes it work: the previous worker may be
+  gone, and the new message starts another.
+
+**Confirmation reads past the HTTP cache, and looks twice.** `/v1/spots` is served
+`cache-control: public, immutable, max-age=60`. `immutable` means the browser answers from
+its own cache for a minute *without revalidating*, and the extension polls that very URL
+every 20 seconds, so a warm entry is essentially always there. A confirmation running a
+second after the POST therefore got a copy of the feed from *before* the spot was sent, and
+reported every spot as not visible — matching that was provably correct against the live
+feed. The confirmation fetch passes `cache: 'no-store'`; ordinary polling still uses the
+cache, which is a courtesy to the API.
+
+The lesson generalises. This code already knew not to trust a cached list — it deliberately
+called `fetchSpots()` rather than `getSpots()`, with a comment saying why. It then walked
+into the identical failure one layer down, in a cache it did not own. **When you bypass a
+cache, ask what else is caching.**
+
+It also looks a second time, three seconds later, because the feed is aggregated rather
+than written through and can trail a write, and an edge cache can still hold a stale copy.
+
+Saying "not re-spotted" when the truth is unknown is the one outcome to avoid: it invites
+a second spot on top of one that already went out, and the duplicate is public.
+
+### `/v1/spots` is not a list of spots
+
+It is **one aggregated row per activation**. The top-level `source`, `spotter` and
+`spotTime` describe whichever spot currently *heads* that activation — not necessarily
+yours. The row separately carries `hunterLastSpotter`, `hunterLastSpotTime` and
+`hunterLastComments` for the last hunter spot, and `activatorLast*` for the activator's.
+
+This matters more than it sounds. On CW the RBN re-spots within seconds and takes the top
+slot: in a captured feed **42 of 59 rows** already had a top-level spotter different from
+the last hunter's. A confirmation that matched only the top-level fields therefore failed
+for most spots a hunter sends — it reported a spot that was plainly in the list as never
+received. So confirmation matches `hunterLastSpotter` as well, on callsign and time alone
+since no `source` travels with those fields, which is why that window is kept tight.
+
+Two consequences elsewhere:
+
+- **Not finding a spot is never reported as absence.** The feed aggregates, it can lag
+  behind a write, and an activation can drop off it. The outcome is *unconfirmed*, and the
+  repeat guard stays set — if the spot did go out, a second adds nothing, and the guard
+  lapses by itself.
+- **The `POST /spot` reply must not seed the feed cache.** It returns the *unaggregated*
+  shape, with no `hunterLast*` or `activatorLast*` fields. Using it as the cached feed
+  silently dropped `activatorLastComments` from every row until the cache expired.
+
 ## Exporting
 
 The CSV output is RFC 4180, not `JSON.stringify` per field. The two agree on ordinary

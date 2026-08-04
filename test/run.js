@@ -497,6 +497,70 @@ section('spot: the same activation is not spotted twice in a few minutes');
     Object.keys(SP.rememberSpot(recent, 'W1AW', 'US-1', t0 + 6 * 60_000)), ['W1AW|US-1']);
 }
 
+section('spot: the feed stamps time as UTC without saying so');
+{
+  // Captured live: "2026-08-01T11:44:51", no zone marker. JavaScript reads that as local
+  // time, which would shift every spot by the operator's own offset.
+  check('a bare stamp is read as UTC',
+    SP.parseSpotTime('2026-08-01T11:44:51'), Date.UTC(2026, 7, 1, 11, 44, 51));
+  check('an explicit Z is unchanged',
+    SP.parseSpotTime('2026-08-01T11:44:51Z'), Date.UTC(2026, 7, 1, 11, 44, 51));
+  check('an explicit offset is honoured',
+    SP.parseSpotTime('2026-08-01T11:44:51+02:00'), Date.UTC(2026, 7, 1, 9, 44, 51));
+  check('nothing at all', Number.isNaN(SP.parseSpotTime('')), true);
+}
+
+section('spot: confirming a spot whose reply was lost');
+{
+  const now = Date.UTC(2026, 7, 1, 12, 0, 0);
+  const at = s => new Date(now - s * 1000).toISOString().replace('Z', '').replace(/\.\d+$/, '');
+
+  // /v1/spots aggregates: one row per activation, whose top-level fields describe
+  // whichever spot currently heads it. Shape taken from a captured response.
+  const onTop = { activator: 'KG1A', reference: 'US-6305',
+                  spotter: 'K5KHK', source: SP.SOURCE, spotTime: at(20),
+                  hunterLastSpotter: 'K5KHK', hunterLastSpotTime: at(20) };
+  // The far more common case: the RBN re-spotted seconds later and took the top slot.
+  const displaced = { ...onTop, spotter: 'WE9V-#', source: 'RBN', spotTime: at(5) };
+
+  const find = (spots, who = 'K5KHK') =>
+    SP.findRecent(spots, { activator: 'KG1A', reference: 'US-6305', spotter: who },
+                  SP.CONFIRM_WINDOW_MS, now);
+
+  check('ours still heads the activation', !!find([onTop]), true);
+  // This is the case that failed live: the spot had landed and was reported missing.
+  check('ours displaced by an RBN re-spot is still found', !!find([displaced]), true);
+  check('nothing there', find([]), null);
+  check('a different activation does not count', find([{ ...displaced, reference: 'US-0001' }]), null);
+
+  // Another hunter spotting the same activation is ordinary and says nothing about ours.
+  check('another hunter on top, and none of ours',
+    find([{ ...displaced, hunterLastSpotter: 'W4ELP' }]), null);
+  check('our source but another operator does not count',
+    find([{ ...onTop, spotter: 'W1AW', hunterLastSpotter: 'W1AW' }]), null);
+  // The operator spotted this activation from the POTA website a moment ago and OUR spot
+  // did not land. Their callsign is on top, but the source is not ours, so this is not
+  // evidence our request arrived.
+  check('our callsign on top but not our source does not count',
+    find([{ ...onTop, source: 'Web', hunterLastSpotter: 'W4ELP' }]), null);
+
+  // An earlier spot of ours must not be read as this one having landed.
+  check('ours, but too long ago',
+    find([{ ...displaced, hunterLastSpotTime: at(10 * 60) }]), null);
+  // A stamp that cannot be read is not evidence, so it must not confirm.
+  check('an unreadable stamp confirms nothing',
+    find([{ ...displaced, hunterLastSpotTime: 'nonsense' }]), null);
+  // Otherwise an empty callsign would compare equal to a row with no spotter recorded,
+  // and a spot nobody sent would confirm as ours.
+  check('no callsign to match on confirms nothing', find([onTop], ''), null);
+  check('no callsign, against a row with none either',
+    find([{ ...displaced, hunterLastSpotter: null, spotter: null }], ''), null);
+
+  check('found among others',
+    find([{ ...displaced, activator: 'W1AW' }, { ...displaced, hunterLastSpotter: 'W4ELP' },
+          displaced])?.activator, 'KG1A');
+}
+
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 

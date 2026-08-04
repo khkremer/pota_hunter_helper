@@ -204,13 +204,26 @@
       // Logging and spotting succeed or fail independently, and are reported that way:
       // a failed spot must never suggest the contact was not logged.
       const spotNote = {
-        spotted: ' Re-spotted.',
+        // Confirmed says the reply was lost but the spot is in the feed - worth
+        // distinguishing, because the operator saw it stall.
+        spotted: result.spot?.confirmed
+          ? ' Re-spotted — confirmed in the spot list.'
+          : ' Re-spotted.',
         'too-soon': ' Not re-spotted — already spotted in the last few minutes.',
         invalid: ` Not re-spotted: ${(result.spot?.problems || []).join('; ')}`,
         disabled: '',
         expired: ' Not re-spotted — your pota.app session expired.',
         'signed-out': ' Not re-spotted — not signed in to pota.app.',
+        // POTA rejected the token on the spot itself. Without this the outcome fell
+        // through to '' and the operator was told nothing at all.
+        unauthorised: ' Not re-spotted — pota.app rejected the sign-in. Reload the page and try again.',
         unreachable: ' Not re-spotted — could not reach POTA.',
+        // The outcome is not known either way. Never say "not spotted" here, and never
+        // say POTA did not receive it: the feed aggregates and can lag, so not seeing a
+        // spot is no evidence it is missing. An earlier version claimed absence on
+        // exactly this evidence and sent the operator to duplicate a spot that had landed.
+        unknown: ' Re-spot sent, but POTA did not reply — check the spot list before sending another.',
+        unconfirmed: ' Re-spot sent, but not yet visible in the spot list — check there before sending another.',
         failed: ` Not re-spotted: ${result.spot?.text || 'POTA refused it'}`
       }[result.spot?.state] ?? '';
 

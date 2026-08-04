@@ -31,8 +31,20 @@ let huntedInflight = null;
 
 // --- spots (public, no token needed) -----------------------------------------
 
-async function fetchSpots() {
-  const res = await fetch(SPOTS_URL, { headers: { accept: 'application/json' } });
+// ⚠ The feed is served `cache-control: public, immutable, max-age=60`. `immutable` means
+// the browser answers from its own HTTP cache for a minute WITHOUT revalidating, and the
+// extension polls this very URL every 20 s, so a warm entry is essentially always there.
+//
+// For ordinary polling that is a courtesy to the API and exactly what we want. For
+// confirming a spot it is fatal: the cached copy necessarily predates the spot being
+// confirmed, so confirmation could not succeed however correct its matching was. Bypassing
+// getSpots() - which the confirmation path already did - is not enough, because the cache
+// that mattered was one layer further down.
+async function fetchSpots({ bypassCache = false } = {}) {
+  const res = await fetch(SPOTS_URL, {
+    headers: { accept: 'application/json' },
+    cache: bypassCache ? 'no-store' : 'default'
+  });
   if (!res.ok) throw new Error(`spot feed ${res.status} ${res.statusText}`);
   const spots = await res.json();
   if (!Array.isArray(spots)) throw new Error('spot feed did not return an array');
@@ -298,6 +310,54 @@ chrome.runtime.onConnect.addListener(port => {
 // So it is never a side effect of logging - the operator asks for it, per contact,
 // having seen exactly what will be sent.
 
+// A fetch is not an extension API call, so it does not reset the service worker's idle
+// timer. Chromium can therefore shut the worker down with a request still in flight,
+// losing the reply - which surfaces in the page as "The message port closed before a
+// response was received". Touching an extension API on an interval holds the worker up
+// until the request settles.
+//
+// This bites here and not on logging because the POST to /spot is the heaviest call the
+// extension makes: POTA answers it with the whole refreshed spot list, while the
+// connector is on localhost and replies at once. Reported in Vivaldi.
+const IDLE_RESET_MS = 20_000;
+
+// Bounded so the request always settles rather than hanging until the worker is
+// reclaimed. Generous: exceeding it is reported as unknown, not as failure.
+const SPOT_TIMEOUT_MS = 25_000;
+
+// How long to wait before looking a second time for a spot that was not in the feed on
+// the first look. Short: the log form is waiting on the answer.
+const CONFIRM_RETRY_MS = 3_000;
+
+function holdWorkerUp() {
+  const id = setInterval(() => {
+    try { chrome.runtime.getPlatformInfo().catch(() => {}); } catch { /* shutting down */ }
+  }, IDLE_RESET_MS);
+  return () => clearInterval(id);
+}
+
+// ===========================================================================
+// msg.forceUnresolved - the developer self-test's hook into respot().
+// ===========================================================================
+//
+// Why it exists: the worker being reclaimed mid-request cannot be reproduced from the
+// test suite, so the code that recovers from it is otherwise never run. That is exactly
+// where every browser-side defect in this extension has been found - and where the last
+// one was, an HTTP cache no test can see. See SHOW_SELF_TEST in options.js.
+//
+// What it does: lets the POST complete normally - the spot really does go out - and then
+// throws the reply away, which is precisely what happens when the worker is reclaimed.
+// The caller must then confirm against the public feed.
+//
+// Expected result: "PASS - spot went out as <call> and was confirmed in the feed."
+// Anything else means the safety net itself is broken.
+//
+// It is asked for PER CALL, by the self-test alone, and is not a global switch. It was
+// one, left on, and every ordinary re-spot went down the unresolved path for days - which
+// is how the confirmation defect showed up as "my spots are never confirmed" rather than
+// as a self-test failure. A test mode that ordinary use can wander into is the wrong
+// shape, however loudly it announces itself.
+
 async function respot(msg) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableRespot) return { state: 'disabled' };
@@ -318,27 +378,154 @@ async function respot(msg) {
   const built = self.PHH_SPOT.buildSpot({ ...msg.spot, spotter }, self.PHH_BANDS.bandFor);
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
-  let res;
+  // Recorded before the request goes out rather than after it succeeds. If the reply
+  // never arrives the spot may still have landed, and this guard is exactly what stops a
+  // second one going out on top of it. Rolled back below on a definite refusal, so a
+  // spot POTA actually rejected can be retried without waiting out the window.
+  await chrome.storage.local.set({
+    [RECENT_SPOTS_KEY]: self.PHH_SPOT.rememberSpot(recent, msg.spot.activator, msg.spot.reference)
+  });
+  const rollBack = () => chrome.storage.local.set({ [RECENT_SPOTS_KEY]: recent });
+
+  const release = holdWorkerUp();
   try {
-    res = await fetch(built.url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', authorization: token,
-                 accept: 'application/json, text/plain, */*' },
-      body: JSON.stringify(built.body)
+    let res;
+    try {
+      res = await fetch(built.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', authorization: token,
+                   accept: 'application/json, text/plain, */*' },
+        body: JSON.stringify(built.body),
+        signal: AbortSignal.timeout(SPOT_TIMEOUT_MS)
+      });
+    } catch (err) {
+      // A timeout is not a failure. The request may well have been delivered and only
+      // the reply lost, so this must not be reported as "not spotted" - that invites a
+      // duplicate. The guard stays set and the caller confirms against the feed.
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        return { state: 'unknown', sent: built.body };
+      }
+      // Never left the machine: nothing was spotted, so let it be retried.
+      await rollBack();
+      return { state: 'unreachable', text: String(err.message || err) };
+    }
+
+    const result = self.PHH_SPOT.interpret(res.status, await res.text().catch(() => ''));
+
+    // Only the self-test sets this - see the note above.
+    // The spot has already landed at this point; only the reply is being discarded, so
+    // the caller is forced down the same path as a worker that was reclaimed mid-request.
+    if (msg.forceUnresolved && result.state === 'spotted') {
+      console.warn('[PHH] TEST MODE: spot went out, reply discarded on purpose. ' +
+                   'The confirmation path should now run and find it in the feed.');
+      return { state: 'unknown', sent: built.body };
+    }
+
+    // The reply carries a spot list, but deliberately NOT into spotCache: it is the
+    // unaggregated shape, without the hunterLast*/activatorLast* fields that /v1/spots
+    // carries and the content script reads. Seeding the cache from it silently dropped
+    // activatorLastComments from every row until the cache expired.
+    if (result.state !== 'spotted') await rollBack();
+    return { state: result.state, text: result.text, sent: built.body };
+  } finally {
+    release();
+  }
+}
+
+// Answers "did my spot actually go out?" after an unresolved POST.
+//
+// Reads the public feed, so the only thing the token is needed for is knowing whose
+// callsign to look for. Deliberately not getSpots(): a cached list can predate the spot
+// being confirmed, which would report a spot that did land as missing.
+async function confirmSpot(msg) {
+  const { token } = await readToken(msg.token, msg.source);
+  const spotter = token ? self.PHH_JWT.decodePayload(token)?.['pota:callsign'] : null;
+
+  // Read past the HTTP cache - see fetchSpots. Without this the answer is a copy of the
+  // feed from up to a minute before the spot was sent, and "not visible" is guaranteed.
+  const look = async () => {
+    const spots = await fetchSpots({ bypassCache: true });
+    spotCache = { at: Date.now(), spots, inflight: null };
+    return self.PHH_SPOT.findRecent(spots, {
+      activator: msg.spot.activator, reference: msg.spot.reference, spotter
     });
+  };
+
+  try {
+    if (await look()) return { state: 'spotted', confirmed: true };
+    // One more look before giving up. The feed is aggregated rather than written through,
+    // so it can trail a write by a moment, and an edge cache can still hand back a copy up
+    // to a minute old even on a no-store request. A couple of seconds here is cheaper than
+    // telling the operator to go and check by hand.
+    await new Promise(resolve => setTimeout(resolve, CONFIRM_RETRY_MS));
+    if (await look()) return { state: 'spotted', confirmed: true };
   } catch (err) {
-    return { state: 'unreachable', text: String(err.message || err) };
+    return { state: 'unconfirmed', text: String(err.message || err) };
   }
 
-  const result = self.PHH_SPOT.interpret(res.status, await res.text().catch(() => ''));
-  if (result.state === 'spotted') {
-    await chrome.storage.local.set({
-      [RECENT_SPOTS_KEY]: self.PHH_SPOT.rememberSpot(recent, msg.spot.activator, msg.spot.reference)
-    });
-    // The reply is the whole refreshed list, so the spot cache can be updated for free.
-    if (result.spots) spotCache = { at: Date.now(), spots: result.spots, inflight: null };
+  // Not finding it is NOT proof it never arrived, and this must never be reported as
+  // one. The feed aggregates rather than listing spots, it can lag a moment behind a
+  // write, and the activation may already have dropped off it. Claiming absence on this
+  // evidence is what told the operator to re-send a spot that had plainly landed.
+  //
+  // The repeat guard set before the attempt deliberately stays: if the spot did go out, a
+  // second one adds nothing, and the guard lapses on its own within a few minutes.
+  return { state: 'unconfirmed' };
+}
+
+// ===========================================================================
+// Developer self-test, reached only from the options page with SHOW_SELF_TEST on.
+// ===========================================================================
+//
+// Runs the whole re-spot round trip on demand against K-TEST, POTA's designated test
+// park, so the confirmation path can be exercised without waiting for a station to be
+// audible and without putting a spot on a real activator's record.
+//
+// Asking respot() to force it, this returns 'unknown' after the spot has actually gone
+// out, which is exactly what a worker reclaimed mid-request produces. confirmSpot() must
+// then find it in the feed.
+const TEST_REFERENCE = 'K-TEST';
+
+async function testRespot() {
+  const settings = await self.PHH_SETTINGS.load();
+  if (!settings.enableRespot) {
+    return { step: 'settings', state: 'disabled',
+             note: 'Re-spotting is switched off above. Tick it, then try again.' };
   }
-  return { state: result.state, text: result.text, sent: built.body };
+
+  // The options page cannot read the token itself; readToken falls back to asking an
+  // open pota.app tab, which is why one has to be open and signed in.
+  const { token } = await readToken(null);
+  if (!token) {
+    return { step: 'token', state: 'signed-out',
+             note: 'Open pota.app in a tab, signed in, then try again.' };
+  }
+  const call = self.PHH_JWT.decodePayload(token)?.['pota:callsign'];
+  if (!call) return { step: 'token', state: 'no-callsign', note: 'No callsign in the session token.' };
+
+  // The repeat guard would refuse a second run within five minutes. A test needs to be
+  // repeatable, so it clears its own entry - only ever for the test park.
+  const { [RECENT_SPOTS_KEY]: recent = {} } = await chrome.storage.local.get(RECENT_SPOTS_KEY);
+  delete recent[self.PHH_SPOT.repeatKey(call, TEST_REFERENCE)];
+  await chrome.storage.local.set({ [RECENT_SPOTS_KEY]: recent });
+
+  const spot = {
+    activator: call, reference: TEST_REFERENCE,
+    frequency: '7030', mode: 'CW',
+    comments: 'POTA Hunter Helper self-test'
+  };
+
+  // The forcing lives here and nowhere else: only this call discards a good reply.
+  const sent = await respot({ spot, token, forceUnresolved: true });
+  if (sent.state !== 'unknown') {
+    // The spot itself failed. Worth saying plainly rather than dressing up as a test
+    // result - the confirmation path was never reached.
+    return { step: 'respot', state: sent.state, text: sent.text,
+             problems: sent.problems, forced: true };
+  }
+
+  const confirmed = await confirmSpot({ spot, token });
+  return { step: 'confirm', state: confirmed.state, text: confirmed.text, callsign: call };
 }
 
 // --- messaging ---------------------------------------------------------------
@@ -351,7 +538,10 @@ const handlers = {
   qsy: msg => qsy(msg).then(result => ({ ok: true, result })),
   pingProxy: () => pingProxy().then(result => ({ ok: true, result })),
   connector: msg => checkConnector({ force: !!msg.force }).then(status => ({ ok: true, status })),
-  respot: msg => respot(msg).then(result => ({ ok: true, result }))
+  respot: msg => respot(msg).then(result => ({ ok: true, result })),
+  confirmSpot: msg => confirmSpot(msg).then(result => ({ ok: true, result })),
+  // Developer self-test; the options page is the only thing that can send this.
+  testRespot: () => testRespot().then(result => ({ ok: true, result }))
 };
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

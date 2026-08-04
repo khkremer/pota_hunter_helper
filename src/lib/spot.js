@@ -97,6 +97,67 @@
   const repeatKey = (activator, reference) =>
     `${String(activator).toUpperCase()}|${String(reference).toUpperCase()}`;
 
+  // The feed stamps spotTime as "2026-08-01T11:44:51" - UTC, but carrying no zone
+  // marker, which JavaScript parses as LOCAL time. Left alone that shifts every spot by
+  // the operator's own offset, so a spot posted seconds ago can look hours old and the
+  // confirmation below silently stops matching. Verified against a captured reply.
+  function parseSpotTime(value) {
+    const s = String(value || '').trim();
+    if (!s) return NaN;
+    // Skip the date, which has its own hyphens, before looking for a zone.
+    const hasZone = /Z$|[+-]\d\d:?\d\d$/.test(s.slice(10));
+    return Date.parse(hasZone ? s : s + 'Z');
+  }
+
+  // How recently a spot must appear for it to be the one we just sent. Confirmation runs
+  // seconds after the POST, so this only needs to absorb feed lag - and staying tight
+  // matters, because the hunterLast* match below carries no source to check.
+  const CONFIRM_WINDOW_MS = 3 * 60_000;
+
+  // Did our own spot actually land?
+  //
+  // A POST whose reply never arrives leaves the outcome genuinely unknown - the request
+  // may have been delivered and only the response lost. A spot is public, so guessing
+  // costs something either way.
+  //
+  // ⚠ /v1/spots is NOT a list of spots. It is one aggregated row per activation, and the
+  // top-level source/spotter/spotTime describe whichever spot currently HEADS that
+  // activation - not ours. On CW the RBN re-spots within seconds and takes that place: in
+  // a captured feed, 42 of 59 rows already had a top-level spotter different from the last
+  // hunter's. Matching only the top level therefore fails for most spots a hunter sends,
+  // which is exactly how a spot that had plainly landed was reported as missing.
+  //
+  // hunterLastSpotter/hunterLastSpotTime survive that displacement and are the reliable
+  // signal. The top level is still checked, for the case where ours is still newest.
+  function findRecent(spots, { activator, reference, spotter } = {},
+                      withinMs = CONFIRM_WINDOW_MS, now = Date.now()) {
+    const key = repeatKey(activator, reference);
+    const who = String(spotter || '').toUpperCase();
+    // Without a callsign there is nothing to match on, and matching anything would
+    // confirm someone else's spot as our own.
+    if (!who) return null;
+
+    // A stamp that cannot be read is not evidence of anything, so it never confirms.
+    const fresh = value => {
+      const t = parseSpotTime(value);
+      return Number.isFinite(t) && now - t <= withinMs;
+    };
+
+    for (const s of spots || []) {
+      if (repeatKey(s.activator, s.reference) !== key) continue;
+      // Ours is still the newest spot on this activation.
+      if (String(s.spotter || '').toUpperCase() === who
+          && String(s.source || '') === SOURCE
+          && fresh(s.spotTime)) return s;
+      // Ours has been displaced, but the row still records the last hunter to spot it.
+      // No source travels alongside those fields, so this matches on callsign and time
+      // alone - hence the tight window.
+      if (String(s.hunterLastSpotter || '').toUpperCase() === who
+          && fresh(s.hunterLastSpotTime)) return s;
+    }
+    return null;
+  }
+
   function spottedRecently(recent, activator, reference, now = Date.now()) {
     const at = recent?.[repeatKey(activator, reference)];
     return !!at && now - at < REPEAT_WINDOW_MS;
@@ -115,6 +176,7 @@
   self.PHH_SPOT = {
     SOURCE, REPEAT_WINDOW_MS, URL_SPOT,
     buildComment, validate, buildSpot, interpret,
-    repeatKey, spottedRecently, rememberSpot
+    repeatKey, spottedRecently, rememberSpot,
+    CONFIRM_WINDOW_MS, parseSpotTime, findRecent
   };
 })();

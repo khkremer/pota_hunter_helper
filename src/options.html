@@ -175,6 +175,24 @@
       <code>[{rst} in {grid}]</code> gives <code>[599 in FN13]</code>.</p>
   </fieldset>
 
+  <!-- Developer self-test. HIDDEN unless SHOW_SELF_TEST is turned on in options.js:
+       it means nothing to an ordinary user, and it posts a real spot. See the note
+       there, and testRespot()/forceUnresolved in src/background.js. -->
+  <fieldset id="selftest-panel" style="border-style:dashed" hidden>
+    <legend>Self-test (developer)</legend>
+    <p class="hint" style="margin:0 0 10px">Sends a real spot to
+      <code>K-TEST</code>, POTA's designated test park, then throws the reply away on
+      purpose — reproducing a service worker shut down mid-request. The extension must
+      then find the spot in the feed and confirm it. No real activation is touched, and
+      nothing is logged.</p>
+    <p class="hint" style="margin:0 0 10px">Needs a <strong>pota.app tab open and signed
+      in</strong>: this page cannot read the session token itself.</p>
+    <p style="margin:0">
+      <button type="button" id="selftest">Send a test spot</button>
+      <span id="selftest-status" class="hint"></span>
+    </p>
+  </fieldset>
+
   <p id="saved">Saved.</p>
 
   <script src="lib/settings.js"></script>

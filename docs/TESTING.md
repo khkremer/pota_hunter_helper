@@ -66,6 +66,48 @@ those paths now fail *loudly*: the log form catches anything thrown by its submi
 reports it, and re-enables itself, rather than sitting on "Sending…" with the real error
 visible only in the console.
 
+**Service worker lifetime is not reproducible here at all.** The worker being shut down
+mid-request is what made a re-spot report itself as failed in Vivaldi, and nothing in this
+suite can produce that. The pure consequences are tested — how an unresolved attempt is
+confirmed against the feed, and that the repeat guard survives it — but the trigger is a
+browser scheduling decision. Only using the extension finds these.
+
+**Caches below the one you are bypassing are invisible here.** The confirmation fetch is
+correct in the suite and was correct against the live feed, and still failed in the browser,
+because `/v1/spots` is served `immutable, max-age=60` and the browser answered from its own
+HTTP cache. `fetch` is stubbed in these tests, so no test here can see an HTTP cache at all.
+
+**One test is silently weaker on a UTC machine.** `spot: the feed stamps time as UTC
+without saying so` checks that a stamp with no zone marker is read as UTC. Where the
+machine's own zone *is* UTC, the buggy and correct readings coincide and the test passes
+either way. It was verified by mutation in EDT. If this suite ever runs in CI, pin `TZ` to
+something with an offset or that check stops meaning anything.
+
+## The re-spot self-test
+
+The one check that covers the whole write-and-confirm round trip in a real browser. It
+exists because the failure it guards against — the service worker being reclaimed with the
+POST in flight — cannot be produced from the suite at all, and because the defect that
+actually shipped there lived in the browser's HTTP cache, which the suite cannot see
+either.
+
+It is **hidden by default**. Set `SHOW_SELF_TEST = true` in `src/options.js`, reload the
+extension, and a dashed *Self-test* fieldset appears at the foot of the options page. Turn
+it off again afterwards: it means nothing to someone just using the extension, and it posts
+a real spot.
+
+What it does: spots `K-TEST` — POTA's designated test park — as yourself, discards the
+reply on purpose to imitate a reclaimed worker, and then requires the confirmation path to
+find that spot in the live feed. No real activation is touched and nothing is logged. It
+needs a **pota.app tab open and signed in**, because the options page cannot read the
+session token itself.
+
+A pass reads `PASS — spot went out as <call> and was confirmed in the feed.` Anything else
+means the safety net is broken, and the message says which step stopped.
+
+Run it after touching `respot()`, `confirmSpot()`, `findRecent()`, or anything to do with
+how the feed is fetched or cached.
+
 ## Diagnostics
 
 Content scripts run in an isolated world, so `PHH_STATS` is **not** visible from the

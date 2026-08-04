@@ -443,17 +443,26 @@
       let spotResult = null;
       if (input.respot) {
         const { token, source } = localToken();
-        const sr = await ask({
-          type: 'respot',
-          token, source,
-          spot: {
-            activator: record.activator, reference: record.reference,
-            frequency: record.frequency, mode: record.mode,
-            comments: input.spotComment
-          }
-        });
-        spotResult = sr?.ok ? sr.result
-          : { state: 'failed', text: 'The extension worker did not respond.' };
+        const spotReq = {
+          activator: record.activator, reference: record.reference,
+          frequency: record.frequency, mode: record.mode,
+          comments: input.spotComment
+        };
+        const sr = await ask({ type: 'respot', token, source, spot: spotReq });
+
+        // No answer does NOT mean no spot. The worker can be shut down with the POST
+        // already in flight, and the request may have been delivered even though the
+        // reply was lost. Reporting that as a failure - which this did - invites the
+        // operator to send a second spot on top of one that already went out.
+        //
+        // So an unresolved attempt is checked against the public feed rather than
+        // guessed at. The confirmation is a fresh worker call, which is what makes it
+        // work at all: the previous worker may be gone, and this starts a new one.
+        spotResult = sr?.ok ? sr.result : { state: 'unknown' };
+        if (spotResult.state === 'unknown') {
+          const cr = await ask({ type: 'confirmSpot', token, source, spot: spotReq });
+          spotResult = cr?.ok ? { ...spotResult, ...cr.result } : { state: 'unconfirmed' };
+        }
       }
       return { ...res.result, spot: spotResult, where: PHH_CONNECTOR.base(settings) };
     }, anchor);

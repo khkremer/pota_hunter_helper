@@ -199,4 +199,56 @@
       if (exportBtn.disabled) finish('Interrupted — try again.');
     });
   });
+
+  // =========================================================================
+  // Developer self-test - kept, but deliberately out of sight.
+  // =========================================================================
+  //
+  // ⚠ TURN THIS ON BY HAND to expose the control, and turn it off again afterwards.
+  // There is no setting for it and there should not be: it posts a REAL spot to POTA,
+  // and it answers a question ("does the confirmation path still work?") that means
+  // nothing to someone just using the extension.
+  //
+  // It stays in the tree because the unit suite cannot reach what it tests. Confirmation
+  // failed in the browser while every test was green and the matching was provably right
+  // against the live feed, because the browser answered the fetch from its own HTTP cache
+  // - and `fetch` is stubbed in the tests, so no test there can ever see that. Pressing
+  // this is the only check that the whole write-and-confirm round trip still works.
+  //
+  // Requires a pota.app tab open and signed in; this page cannot read the token itself.
+  // A pass reads: "PASS - spot went out as <call> and was confirmed in the feed."
+  const SHOW_SELF_TEST = false;
+
+  const selfTestBtn = document.getElementById('selftest');
+  const selfTestStatus = document.getElementById('selftest-status');
+  if (SHOW_SELF_TEST) document.getElementById('selftest-panel')?.removeAttribute('hidden');
+
+  selfTestBtn?.addEventListener('click', () => {
+    selfTestBtn.disabled = true;
+    selfTestStatus.textContent = ' Spotting K-TEST…';
+
+    chrome.runtime.sendMessage({ type: 'testRespot' }, res => {
+      selfTestBtn.disabled = false;
+
+      if (chrome.runtime.lastError) {
+        selfTestStatus.textContent = ` Worker did not respond: ${chrome.runtime.lastError.message}`;
+        return;
+      }
+      if (!res?.ok) { selfTestStatus.textContent = ` Failed: ${res?.error || 'unknown error'}`; return; }
+
+      const r = res.result;
+      if (r.step === 'confirm') {
+        // The result the whole exercise exists for.
+        selfTestStatus.textContent = r.state === 'spotted'
+          ? ` PASS — spot went out as ${r.callsign} and was confirmed in the feed.`
+          : ` FAIL — the spot went out but was not found in the feed (${r.state}).` +
+            ' Check the spot list: if K-TEST is there, the matching is still wrong.';
+        return;
+      }
+      selfTestStatus.textContent = ` Stopped at ${r.step}: ${r.state}.` +
+        (r.note ? ` ${r.note}` : '') +
+        (r.problems ? ` ${r.problems.join('; ')}` : '') +
+        (r.text ? ` ${r.text}` : '');
+    });
+  });
 })();
