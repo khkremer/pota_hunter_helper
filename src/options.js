@@ -35,13 +35,36 @@
     catch { return false; }
   }
 
+  // Same idea for the antenna switch's Node-RED address. Its origin is derived from a
+  // single URL field, so it can fail to parse - say so rather than call request() with
+  // nothing usable.
+  async function ensureAntennaPermission() {
+    const current = await load();
+    const origin = self.PHH_ANTENNA.origin(current);
+    if (!origin) {
+      document.getElementById('antenna_status').textContent = 'Enter a valid address first.';
+      return false;
+    }
+    if (await chrome.permissions.contains({ origins: [origin] })) return true;
+    try { return await chrome.permissions.request({ origins: [origin] }); }
+    catch { return false; }
+  }
+
   for (const box of boxes) {
     box.addEventListener('change', async () => {
-      if ((box.dataset.key === 'enableLogging' || box.dataset.key === 'enableQsy') && box.checked) {
+      if (box.checked && (box.dataset.key === 'enableLogging' || box.dataset.key === 'enableQsy')) {
         if (!await ensureProxyPermission()) {
           box.checked = false;
           document.getElementById('proxy_status').textContent =
             'Permission declined — that stays off.';
+          return;
+        }
+      }
+      if (box.checked && box.dataset.key === 'enableAntenna') {
+        if (!await ensureAntennaPermission()) {
+          box.checked = false;
+          const el = document.getElementById('antenna_status');
+          if (!el.textContent) el.textContent = 'Permission declined — that stays off.';
           return;
         }
       }
@@ -60,6 +83,15 @@
       if ((s.enableLogging || s.enableQsy) && !await chrome.permissions.contains({ origins: [proxyOrigin(s)] })) {
         document.getElementById('proxy_status').textContent =
           'New address needs permission — switch logging or QSY off and on again to grant it.';
+      }
+      // Same for the antenna switch when its address changes.
+      if (t.dataset.key === 'antennaUrl' && s.enableAntenna) {
+        const origin = self.PHH_ANTENNA.origin(s);
+        document.getElementById('antenna_status').textContent =
+          !origin ? 'That address will not parse.'
+          : !await chrome.permissions.contains({ origins: [origin] })
+            ? 'New address needs permission — switch the antenna control off and on again to grant it.'
+            : '';
       }
     });
   }
@@ -95,6 +127,39 @@
         : r.state !== 'ok' ? `Reached it, but it replied: ${r.text}`
         : `${r.name} ${r.version} — ${r.capabilities.join(' and ') || 'nothing'} available` +
           (r.capabilities.includes('qsy') ? '' : ' (no radio configured)') + '.';
+    });
+  });
+
+  // --- antenna switch connection test --------------------------------------
+  const antTestBtn = document.getElementById('antenna_test');
+  const antStatus = document.getElementById('antenna_status');
+
+  antTestBtn.addEventListener('click', async () => {
+    const s = await load();
+    const origin = self.PHH_ANTENNA.origin(s);
+    if (!origin) { antStatus.textContent = 'Enter a valid address first.'; return; }
+    if (!await chrome.permissions.contains({ origins: [origin] })) {
+      if (!await ensureAntennaPermission()) {
+        antStatus.textContent = 'Permission is needed to reach that address.';
+        return;
+      }
+    }
+    antTestBtn.disabled = true;
+    antStatus.textContent = 'Testing…';
+    const where = origin.slice(0, -2);
+    chrome.runtime.sendMessage({ type: 'pingAntenna' }, res => {
+      antTestBtn.disabled = false;
+      const r = res?.result;
+      const names = ['All off', ...self.PHH_ANTENNA.labels(s)];
+      // Four outcomes, each with its own fix: nothing there, Node-RED up but the switch
+      // silent, Node-RED replying with an error, or a working switch - in which case say
+      // which antenna it has selected right now.
+      antStatus.textContent =
+        !r ? 'The extension worker did not respond.'
+        : r.state === 'unreachable' ? `No answer from ${where} — is Node-RED running?`
+        : r.state === 'switch-error' ? 'Reached Node-RED, but the antenna switch did not respond.'
+        : r.state === 'ok' ? `Connected — ${names[r.position] || `position ${r.position}`} is selected.`
+        : `Reached it, but it replied: ${r.text || 'error'}`;
     });
   });
 

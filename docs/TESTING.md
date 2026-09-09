@@ -93,6 +93,18 @@ correct in the suite and was correct against the live feed, and still failed in 
 because `/v1/spots` is served `immutable, max-age=60` and the browser answered from its own
 HTTP cache. `fetch` is stubbed in these tests, so no test here can see an HTTP cache at all.
 
+**The antenna switch is tested at the request boundary only.** `src/lib/antenna.js` is
+pure and fully covered: route building and trailing-slash collapse, the one-position
+select body, reading every status reply (each antenna, all-off, `ok:false`, a
+brace-truncated frame, non-JSON, an HTTP error), the select reply as a bare
+acknowledgement, label fallback, poll-interval clamping, and the permission origin
+(including an address that will not parse). What no test here touches is the floating
+control itself — the DOM it builds, the optimistic highlight, the poll loop and the
+double confirming read after a set, the down/switch-error styling, the permission
+prompt. Those need Node-RED reachable and the live page. The POST reply not being the
+new state is a fact about that flow, encoded in `interpretSelect` returning only
+`{state:'sent'}`; a test cannot prove the relay had not switched yet.
+
 **One test is silently weaker on a UTC machine.** `spot: the feed stamps time as UTC
 without saying so` checks that a stamp with no zone marker is read as UTC. Where the
 machine's own zone *is* UTC, the buggy and correct readings coincide and the test passes
@@ -187,3 +199,6 @@ permanently unbound and silent.
 | `NEW PARK` missing while signed in | Look for a `[PHH]` line in the page console; signed-out, expired and failed are reported separately. |
 | Indicators stale after working a park | Twelve-hour cache. Press **Refresh now** in the options. |
 | A connector action fails | The message distinguishes "not running" from "answered with an error". The latter carries the program's own text. |
+| Antenna control struck through | Node-RED unreachable at the configured address, or the feature's host permission was not granted — re-toggle it in the options. |
+| Antenna buttons live but the control is marked | Node-RED answered but the switch reported `ok:false` — the serial device is not responding. |
+| Antenna highlight snaps back after a click | The confirming status read disagreed with the button pressed — the switch did not take the command. |

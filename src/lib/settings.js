@@ -52,7 +52,20 @@
     myQth: '',
     myGrid: '',
     // Remembered between contacts, since it rarely changes within a session (FR-5.4).
-    lastTxPower: ''
+    lastTxPower: '',
+
+    // Antenna switch, driven through a Node-RED flow that exposes GET /antenna_status
+    // and POST /select_antenna. Off until configured, like the connector, and Chrome
+    // asks permission for that one address when it is switched on (NFR-1.2). The switch
+    // itself enforces one-antenna-at-a-time; the control only ever asks for a position.
+    enableAntenna: false,
+    antennaUrl: 'http://nodered.local:1880',
+    // Three names, comma-separated, for positions 1-3; "All Off" is fixed. Defaults are
+    // the labels from the flow's own dashboard.
+    antennaLabels: 'KX3, HL2, AUX',
+    // Seconds between status polls. Someone may throw the switch elsewhere, so the
+    // control cannot assume its last write still holds.
+    antennaPollSec: '60'
   };
 
   const KEY = 'settings';

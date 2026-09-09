@@ -175,6 +175,39 @@
       <code>[{rst} in {grid}]</code> gives <code>[599 in FN13]</code>.</p>
   </fieldset>
 
+  <fieldset>
+    <legend>Antenna switch</legend>
+    <p class="hint" style="margin:0 0 10px">A floating control on pota.app for a Node-RED
+      flow that drives an antenna switch — <code>GET /antenna_status</code> to read the
+      position, <code>POST /select_antenna</code> to set it. One position is on at a time.</p>
+
+    <label><input type="checkbox" data-key="enableAntenna">
+      <span><span class="name">Show the antenna switch control</span>
+      <span class="hint">Chrome will ask permission to reach the address below. Nothing is sent anywhere else.</span></span></label>
+
+    <p style="margin:10px 0 0">
+      <label style="display:inline-flex;gap:6px;align-items:center;padding:0;flex-wrap:wrap">
+        <span class="hint">Address</span>
+        <input type="text" data-key="antennaUrl" size="28" placeholder="http://nodered.local:1880">
+      </label>
+    </p>
+    <p style="margin:10px 0 0">
+      <label style="display:inline-flex;gap:6px;align-items:center;padding:0;flex-wrap:wrap">
+        <span class="hint">Button labels</span>
+        <input type="text" data-key="antennaLabels" size="20" placeholder="KX3, HL2, AUX">
+        <span class="hint">&nbsp;poll every</span>
+        <input type="text" data-key="antennaPollSec" size="4" inputmode="numeric" placeholder="60">
+        <span class="hint">seconds</span>
+      </label>
+    </p>
+    <p class="hint" style="margin:4px 0 0">Three names for the antenna positions, comma
+      separated. <code>All Off</code> is always the fourth button.</p>
+    <p style="margin:10px 0 0">
+      <button id="antenna_test" type="button">Test connection</button>
+      <span id="antenna_status" class="hint"></span>
+    </p>
+  </fieldset>
+
   <!-- Developer self-test. HIDDEN unless SHOW_SELF_TEST is turned on in options.js:
        it means nothing to an ordinary user, and it posts a real spot. See the note
        there, and testRespot()/forceUnresolved in src/background.js. -->
@@ -197,6 +230,7 @@
 
   <script src="lib/settings.js"></script>
   <script src="lib/csv.js"></script>
+  <script src="lib/antenna.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

@@ -424,6 +424,81 @@ check('a connector with no radio offers only qso',
   CO.interpretHealth(200, '{"ok":true,"capabilities":["qso"]}').capabilities, ['qso']);
 check('health on an old connector', CO.interpretHealth(404, '').state, 'too-old');
 
+// ---------------------------------------------------------------- antenna switch
+load('../src/lib/antenna.js');
+const AN = self.PHH_ANTENNA;
+
+section('antenna: routes off the Node-RED base');
+// Trailing slashes collapse: the address as pasted from a browser and the address typed
+// without one must reach the same route.
+check('no trailing slash', AN.statusUrl({ antennaUrl: 'http://nodered.local:1880' }),
+  'http://nodered.local:1880/antenna_status');
+check('one trailing slash', AN.statusUrl({ antennaUrl: 'http://nodered.local:1880/' }),
+  'http://nodered.local:1880/antenna_status');
+check('several trailing slashes', AN.selectUrl({ antennaUrl: 'http://nodered.local:1880///' }),
+  'http://nodered.local:1880/select_antenna');
+check('surrounding space', AN.statusUrl({ antennaUrl: '  http://nodered.local:1880  ' }),
+  'http://nodered.local:1880/antenna_status');
+
+section('antenna: the select body, one position at a time');
+// The flow checks ant1, then ant2, then ant3 (first truthy wins) and falls through to
+// "s0;". Exactly one true, or none, is the shape it expects.
+check('all off', AN.selectBody(0), { ant1: false, ant2: false, ant3: false });
+check('antenna 1', AN.selectBody(1), { ant1: true, ant2: false, ant3: false });
+check('antenna 2', AN.selectBody(2), { ant1: false, ant2: true, ant3: false });
+check('antenna 3', AN.selectBody(3), { ant1: false, ant2: false, ant3: true });
+
+section('antenna: reading the status reply');
+const st = (s, b) => AN.interpretStatus(s, b);
+check('antenna 2 selected',
+  st(200, '{"ant1":false,"ant2":true,"ant3":false,"ok":true}'), { state: 'ok', position: 2 });
+check('nothing selected',
+  st(200, '{"ant1":false,"ant2":false,"ant3":false,"ok":true}'), { state: 'ok', position: 0 });
+// Node-RED answered, the switch (a Pico on a serial port) did not. The flow reports this
+// as ok:false; it is a different fault from Node-RED being unreachable and gets its own
+// state so the control can say which half of the path is wrong.
+check('switch silent', st(200, '{"ant1":false,"ant2":false,"ant3":false,"ok":false}'),
+  { state: 'switch-error', position: 0 });
+// The flow itself tolerates serial framing eating the closing brace; this is no stricter
+// than the source it reads.
+check('a reply missing its closing brace',
+  st(200, '{"ant1":true,"ant2":false,"ant3":false,"ok":true'), { state: 'ok', position: 1 });
+check('not JSON at all', st(200, '<html>').state, 'failed');
+check('a reply from some other route', st(200, '{"nope":1}').state, 'failed');
+check('an HTTP error', st(500, '').state, 'failed');
+// proxy.js turns a dead host into { state: 'unreachable' } before interpret runs, so
+// interpretStatus never has to recognise that case itself.
+
+section('antenna: the select reply is an acknowledgement, not a confirmation');
+// The http-response node is wired straight off http-in, so the 200 goes out before the
+// serial command is sent. 2xx means "accepted"; the new position comes from a follow-up
+// status read.
+check('accepted', AN.interpretSelect(200), { state: 'sent' });
+check('also accepted', AN.interpretSelect(204), { state: 'sent' });
+check('refused', AN.interpretSelect(500).state, 'failed');
+
+section('antenna: labels fall back position by position');
+check('all three given', AN.labels({ antennaLabels: 'A, B, C' }), ['A', 'B', 'C']);
+check('spacing does not matter', AN.labels({ antennaLabels: '  A ,B ,  C ' }), ['A', 'B', 'C']);
+check('a short list keeps the defaults for the rest',
+  AN.labels({ antennaLabels: 'A' }), ['A', 'HL2', 'AUX']);
+check('blank means all defaults', AN.labels({ antennaLabels: '' }), AN.DEFAULT_LABELS);
+check('extra entries are ignored', AN.labels({ antennaLabels: 'A,B,C,D,E' }), ['A', 'B', 'C']);
+
+section('antenna: the poll interval is clamped');
+check('a plain value', AN.pollMs({ antennaPollSec: '60' }), 60000);
+check('too fast is pulled up to the floor', AN.pollMs({ antennaPollSec: '1' }), 10000);
+check('absurdly slow is pulled down to the ceiling', AN.pollMs({ antennaPollSec: '999999' }), 3600000);
+check('not a number falls back to the default', AN.pollMs({ antennaPollSec: 'soon' }), 60000);
+check('empty falls back to the default', AN.pollMs({ antennaPollSec: '' }), 60000);
+
+section('antenna: the permission origin, or nothing to request');
+check('a normal address', AN.origin({ antennaUrl: 'http://nodered.local:1880/' }),
+  'http://nodered.local:1880/*');
+check('an unparseable address yields null, not a bad request',
+  AN.origin({ antennaUrl: 'not a url' }), null);
+check('an empty address yields null', AN.origin({ antennaUrl: '' }), null);
+
 // ---------------------------------------------------------------- spot (writes to POTA)
 load('../src/lib/spot.js');
 const SP = self.PHH_SPOT;

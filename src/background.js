@@ -9,7 +9,7 @@
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
               'lib/parks.js', 'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
-              'lib/proxy.js', 'lib/connector.js', 'lib/spot.js');
+              'lib/proxy.js', 'lib/connector.js', 'lib/spot.js', 'lib/antenna.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -214,6 +214,41 @@ async function qsy(msg) {
 async function pingProxy() {
   const settings = await self.PHH_SETTINGS.load();
   return callProxy(self.PHH_CONNECTOR.healthUrl(settings), self.PHH_CONNECTOR.interpretHealth);
+}
+
+// --- antenna switch (Node-RED) ---------------------------------------------
+//
+// A GET for the current position and a POST to set it. Both go through the worker for
+// the same reason every other request does: host permissions here exempt it from page
+// CORS, and the Node-RED flow sends none. The content control never fetches - it only
+// messages these.
+
+async function antennaStatus() {
+  const settings = await self.PHH_SETTINGS.load();
+  if (!settings.enableAntenna) return { state: 'disabled' };
+  return callProxy(self.PHH_ANTENNA.statusUrl(settings), self.PHH_ANTENNA.interpretStatus);
+}
+
+// The options page's "Test connection", which must work before the control is switched
+// on - the same way pingProxy does not gate on enableLogging/enableQsy.
+async function pingAntenna() {
+  const settings = await self.PHH_SETTINGS.load();
+  return callProxy(self.PHH_ANTENNA.statusUrl(settings), self.PHH_ANTENNA.interpretStatus);
+}
+
+async function antennaSelect(msg) {
+  const settings = await self.PHH_SETTINGS.load();
+  if (!settings.enableAntenna) return { state: 'disabled' };
+  const position = Number(msg.position);
+  if (!Number.isInteger(position) || position < 0 || position > 3) {
+    return { state: 'invalid', text: `no such antenna position: ${msg.position}` };
+  }
+  const result = await callProxy(self.PHH_ANTENNA.selectUrl(settings),
+                                 self.PHH_ANTENNA.interpretSelect,
+                                 self.PHH_ANTENNA.selectBody(position));
+  // Echo the position asked for so the caller can confirm against it, and never trust
+  // the POST reply as the new state - the relay switches after the 200 goes out.
+  return { ...result, position };
 }
 
 // --- is the connector there? -------------------------------------------------
@@ -538,6 +573,9 @@ const handlers = {
   qsy: msg => qsy(msg).then(result => ({ ok: true, result })),
   pingProxy: () => pingProxy().then(result => ({ ok: true, result })),
   connector: msg => checkConnector({ force: !!msg.force }).then(status => ({ ok: true, status })),
+  antennaStatus: () => antennaStatus().then(result => ({ ok: true, result })),
+  antennaSelect: msg => antennaSelect(msg).then(result => ({ ok: true, result })),
+  pingAntenna: () => pingAntenna().then(result => ({ ok: true, result })),
   respot: msg => respot(msg).then(result => ({ ok: true, result })),
   confirmSpot: msg => confirmSpot(msg).then(result => ({ ok: true, result })),
   // Developer self-test; the options page is the only thing that can send this.

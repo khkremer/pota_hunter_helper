@@ -82,6 +82,19 @@ This is the only thing the extension writes to POTA. Spots are attributed to you
 from your existing session, identified as coming from this extension rather than from the
 website, and the same activation will not be spotted twice within a few minutes.
 
+## Antenna switch
+
+A floating control on pota.app for a [Node-RED](https://nodered.org) flow that drives an
+antenna switch — it reads `GET /antenna_status` and sets `POST /select_antenna`. Four
+buttons: `All Off` and one per position, labelled and polled at an interval you set. One
+position is on at a time.
+
+Off until you configure it, with Chrome asking permission for the Node-RED address when
+you switch it on. It polls for the real position rather than trusting its last write, so
+throwing the switch elsewhere is reflected within one interval. If Node-RED is
+unreachable the buttons strike through; if Node-RED answers but the switch itself does
+not, they stay live but the control is marked.
+
 ## Exporting your log
 
 The options page downloads your complete hunter QSO log as a CSV file, one row per
@@ -94,15 +107,15 @@ itself, so they are not duplicated here.
 ## Privacy
 
 - No telemetry, no analytics, nothing reported to the author.
-- Requests go to `pota.app` and its API, and — only if you turn logging or rig control on
-  — to the connector address you configure. Nowhere else.
-- Permissions: `storage`, plus the two POTA origins. The connector's address is an
-  optional permission, requested when you enable a feature that needs it.
+- Requests go to `pota.app` and its API, and — only if you turn on logging, rig control
+  or the antenna switch — to the connector or Node-RED address you configure. Nowhere else.
+- Permissions: `storage`, plus the two POTA origins. The connector and Node-RED addresses
+  are optional permissions, each requested when you enable a feature that needs it.
 
 ## Roadmap
 
-Working today: the indicators, lookup links, logging single contacts, rig control, and
-the log export.
+Working today: the indicators, lookup links, logging single contacts, rig control, the
+antenna switch, and the log export.
 
 Still to come: filtering the list to new parks only, park-to-park and multi-operator
 logging, custom log fields, scanning the list, an award progress panel, and rotator

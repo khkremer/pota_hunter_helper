@@ -248,6 +248,42 @@ switched off altogether. The reason is in the tooltip. The class is also what th
 checks before acting, so a cell decorated while the connector was up cannot act after it
 has gone down.
 
+## Antenna switch
+
+A control on pota.app for a Node-RED flow that drives an antenna switch — `GET
+/antenna_status` returns `{ant1,ant2,ant3,ok}`, `POST /select_antenna` takes the same
+shape. One antenna is on at a time, or none; the switch itself enforces that, so the
+control only ever asks for a position and never has to reason about combinations.
+
+**It is a floating control, not part of any row.** Every other thing the extension draws
+belongs to a spot; this belongs to the operator's station. It lives in its own module
+(`src/content/antennabar.js`) with its own small lifecycle rather than woven into the
+per-row matching in `main.js` — the two have nothing to say to each other, and keeping
+them apart means the control's placement can change without disturbing annotation code.
+It is `position: fixed`, cleared of pota.app's top app bar, and easy to move.
+
+**The reply to the write is not the new state.** Node-RED answers `POST /select_antenna`
+straight off the http-in node, before the serial command reaches the switch, so a `200`
+means only "accepted". The selected antenna comes from a follow-up `GET /antenna_status`,
+read twice after a set — once almost immediately, once after the serial round-trip has
+had time to settle — and on a plain timer otherwise, because someone may throw the switch
+by other means. The highlight moves optimistically on click so the press feels answered,
+then the confirming read corrects it if the switch disagrees.
+
+**Two failures, told apart.** Node-RED unreachable disables the buttons and strikes them
+through, the same vocabulary as `LOG`/`QSY` when the connector is down. Node-RED
+answering while the switch stays silent — which the flow reports as `ok:false` — is a
+different fault with a different fix, so it keeps the buttons live but marks the control
+and says so in the tooltip.
+
+**It routes through the worker** like everything else: host permissions there exempt the
+request from page CORS, and the Node-RED flow sends none. The control never fetches. The
+address is requested as an optional host permission when the feature is switched on, and
+again if it changes — the same flow as the connector.
+
+Labels for the three positions are a setting (defaulting to the flow's own dashboard
+names), and so is the poll interval, clamped to a sane range. `All Off` is fixed.
+
 ## Re-spotting — the one write to POTA
 
 Everything else in this extension reads. A re-spot is published: other hunters act on it
@@ -387,11 +423,13 @@ src/lib/logqso.js          building and interpreting a log submission
 src/lib/qsy.js             POTA mode -> radio mode, and the tune request
 src/lib/csv.js             RFC 4180 output
 src/lib/proxy.js           calling the local connector
+src/lib/antenna.js         building and reading the Node-RED antenna-switch calls
 src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
 src/content/adapters.js    the only module aware of page markup
 src/content/main.js        matching, annotation, mutation handling
 src/content/logpanel.js    the log-a-contact form
+src/content/antennabar.js  the floating antenna-switch control
 src/content/styles.css
 src/options.html/.js       preferences
 ```
