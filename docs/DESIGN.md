@@ -260,7 +260,15 @@ belongs to a spot; this belongs to the operator's station. It lives in its own m
 (`src/content/antennabar.js`) with its own small lifecycle rather than woven into the
 per-row matching in `main.js` — the two have nothing to say to each other, and keeping
 them apart means the control's placement can change without disturbing annotation code.
-It is `position: fixed`, cleared of pota.app's top app bar, and easy to move.
+
+**It sits below the site, not above it.** `position: fixed`, bottom-right by default, and
+`z-index: 1000` — deliberately under pota.app's menus and dialogs, which are 2000+. A
+higher value put the panel on top of an account menu that opens over that corner, and
+every time the pointer crossed the panel on its way to a menu item the menu treated it as
+an outside interaction and closed. The panel is dragged by its `ANT` handle to anywhere
+the operator prefers; the position is kept in its own `chrome.storage.local` key (not a
+setting, so writing it does not re-enter the settings-change path) and clamped back into
+view if the window later shrinks.
 
 **The reply to the write is not the new state.** Node-RED answers `POST /select_antenna`
 straight off the http-in node, before the serial command reaches the switch, so a `200`
