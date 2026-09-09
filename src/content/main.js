@@ -571,6 +571,13 @@
       }
       return { ...res.result, spot: spotResult, where: PHH_CONNECTOR.base(settings) };
     }, anchor);
+
+    // The operator's name is not in the feed; look it up so the title line can carry it
+    // for when the hunter replies. Out of band - the form is already open, and the name
+    // drops into the title if and when it arrives.
+    ask({ type: 'activatorName', call: spot.activator }).then(res => {
+      if (res?.ok && res.name) self.PHH_LOGPANEL.setActivatorName(spot.activator, res.name);
+    });
   }
 
   // Tuning is one click, so the outcome has to report itself. The control briefly

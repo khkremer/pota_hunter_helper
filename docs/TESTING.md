@@ -115,6 +115,11 @@ What no test here exercises is the controller in `main.js` — the dwell timer, 
 manual QSY, the lap-boundary re-snapshot, or the panel. Those need the live site and a
 running connector. The soak-test counters do not cover the marker; watch it by eye.
 
+**The activator-name lookup is not covered.** `fetch` is stubbed, so the worker's call
+to `stats/user/{call}`, its 404-caching, and the compound-call base reduction are only
+exercised against the live API. `base()` itself (the reduction) is tested in `spotinfo:`.
+The title line updating after the form is already open needs the live site.
+
 **One test is silently weaker on a UTC machine.** `spot: the feed stamps time as UTC
 without saying so` checks that a stamp with no zone marker is read as UTC. Where the
 machine's own zone *is* UTC, the buggy and correct readings coincide and the test passes

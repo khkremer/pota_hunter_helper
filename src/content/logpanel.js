@@ -13,6 +13,12 @@
 
   let panel = null;
   let onDismiss = null;
+  // Retained so the activator's name can be dropped into the title line when its
+  // lookup resolves, which is after the form is already on screen. openName is kept
+  // separate rather than written onto the spot snapshot, which is a shared feed record.
+  let openSpot = null;
+  let titleEl = null;
+  let openName = '';
 
   const el = (tag, cls, text) => {
     const n = document.createElement(tag);
@@ -60,7 +66,27 @@
     panel?.remove();
     panel = null;
     onDismiss = null;
+    openSpot = null;
+    titleEl = null;
+    openName = '';
     document.removeEventListener('keydown', onKey, true);
+  }
+
+  // "<call> @ <reference>", with the operator's name appended once it is known - it is
+  // fetched separately and arrives after the form is open.
+  function renderTitle() {
+    if (!titleEl || !openSpot) return;
+    titleEl.textContent = `${openSpot.activator} @ ${openSpot.reference}` +
+      (openName ? ` — ${openName}` : '');
+  }
+
+  // Called by main.js when the name lookup resolves. Ignored unless the form is still
+  // open on the same activation.
+  function setActivatorName(call, name) {
+    if (!openSpot || !name) return;
+    if (String(call).toUpperCase() !== String(openSpot.activator).toUpperCase()) return;
+    openName = String(name).trim();
+    renderTitle();
   }
 
   function onKey(e) {
@@ -73,8 +99,11 @@
   function open(spot, settings, submit, anchor) {
     close();
 
+    openSpot = spot;
     panel = el('div', 'phh-panel');
-    panel.append(el('div', 'phh-panel-title', `${spot.activator} @ ${spot.reference}`));
+    titleEl = el('div', 'phh-panel-title');
+    panel.append(titleEl);
+    renderTitle();   // name filled in later via setActivatorName(), if any
 
     const sub = el('div', 'phh-panel-sub',
       `${spot.mode || 'no mode'} · ${spot.locationDesc || 'no region'}` +
@@ -270,5 +299,5 @@
     node.style.top = `${top}px`;
   }
 
-  self.PHH_LOGPANEL = { open, close, isOpen: () => !!panel };
+  self.PHH_LOGPANEL = { open, close, setActivatorName, isOpen: () => !!panel };
 })();

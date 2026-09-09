@@ -8,7 +8,7 @@
 // note above readToken for why the cookie store is not used.
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
-              'lib/parks.js', 'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
+              'lib/parks.js', 'lib/spotinfo.js', 'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
               'lib/proxy.js', 'lib/connector.js', 'lib/spot.js', 'lib/antenna.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
@@ -59,6 +59,38 @@ async function getSpots() {
       .catch(err => { spotCache.inflight = null; throw err; });
   }
   return spotCache.inflight;
+}
+
+// --- activator's name (public, no token needed) ----------------------------
+//
+// The log form wants the operator's name so the hunter can address them when they
+// reply. It is not in the spot feed; POTA's public profile endpoint carries it.
+//
+// The endpoint is keyed on a bare callsign, so a compound spot (LA/PA2WLE/P) has to be
+// reduced to its base first - the slashed form 404s. Names do not change, so the lookup
+// is cached for the life of the worker, including a miss (empty string) so an
+// unregistered call is not re-fetched on every form open.
+const activatorNameCache = new Map();   // BASE CALL -> name, or '' for "looked up, none"
+
+async function activatorName(call) {
+  const base = self.PHH_SPOTINFO.base(String(call || '')).toUpperCase();
+  if (!base) return '';
+  if (activatorNameCache.has(base)) return activatorNameCache.get(base);
+
+  try {
+    const res = await fetch(`https://api.pota.app/stats/user/${encodeURIComponent(base)}`,
+                            { headers: { accept: 'application/json' } });
+    // 404 is a definite "no such callsign" and worth caching; anything else may be
+    // transient, so it is left uncached to be retried next time.
+    if (res.status === 404) { activatorNameCache.set(base, ''); return ''; }
+    if (!res.ok) return '';
+    const data = await res.json().catch(() => null);
+    const name = typeof data?.name === 'string' ? data.name.trim() : '';
+    activatorNameCache.set(base, name);
+    return name;
+  } catch {
+    return '';
+  }
 }
 
 // --- session token -----------------------------------------------------------
@@ -567,6 +599,7 @@ async function testRespot() {
 
 const handlers = {
   spots: () => getSpots().then(spots => ({ ok: true, spots })),
+  activatorName: msg => activatorName(msg.call).then(name => ({ ok: true, name })),
   hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null, source: msg.source || null })
             .then(data => ({ ok: true, data })),
   logQso: msg => logQso(msg).then(result => ({ ok: true, result })),
