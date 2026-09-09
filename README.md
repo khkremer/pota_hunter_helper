@@ -87,7 +87,8 @@ website, and the same activation will not be spotted twice within a few minutes.
 A floating control on pota.app for a [Node-RED](https://nodered.org) flow that drives an
 antenna switch — it reads `GET /antenna_status` and sets `POST /select_antenna`. Four
 buttons: `All Off` and one per position, labelled and polled at an interval you set. One
-position is on at a time.
+position is on at a time. It sits bottom-right by default; drag the `ANT` handle to move
+it, and the spot is remembered.
 
 Off until you configure it, with Chrome asking permission for the Node-RED address when
 you switch it on. It polls for the real position rather than trusting its last write, so

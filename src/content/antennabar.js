@@ -14,6 +14,9 @@
   'use strict';
 
   const OFF_LABEL = 'All Off';
+  // Where the operator dragged the control to, if anywhere. Its own storage key, not a
+  // setting, so writing it does not go through PHH_SETTINGS.onChange and re-enter apply().
+  const POS_KEY = 'phhAntennaBarPos';
 
   let settings = self.PHH_SETTINGS.DEFAULTS;
   let bar = null;             // the container, or null when not built
@@ -34,6 +37,7 @@
     if (dead) return;
     dead = true;
     clearTimeout(pollTimer);
+    removeEventListener('resize', clampIntoView);
     bar?.remove();
     bar = null;
     console.info(`[PHH] antenna control stopped: ${why}.`);
@@ -69,6 +73,8 @@
     const tag = document.createElement('span');
     tag.className = 'phh-antbar-tag';
     tag.textContent = 'ANT';
+    tag.title = 'Drag to move';
+    makeDraggable(tag);
     bar.append(tag);
 
     // Position 0 is All Off, then one button per antenna. The position is the index.
@@ -87,6 +93,73 @@
 
     (document.body || document.documentElement).append(bar);
     relabel();
+    restorePosition();
+  }
+
+  // --- placement: default bottom-right, dragged by the "ANT" handle, remembered ------
+
+  // Left/top in pixels, clamped so at least the handle stays reachable however the
+  // window has since been resized. Setting left/top means also clearing the CSS default
+  // corner, or the box would be pinned to two edges at once.
+  function applyPosition(left, top) {
+    if (!bar) return;
+    const maxLeft = Math.max(0, innerWidth - bar.offsetWidth - 2);
+    const maxTop = Math.max(0, innerHeight - bar.offsetHeight - 2);
+    bar.style.left = Math.min(Math.max(0, left), maxLeft) + 'px';
+    bar.style.top = Math.min(Math.max(0, top), maxTop) + 'px';
+    bar.style.right = 'auto';
+    bar.style.bottom = 'auto';
+  }
+
+  // A moved control that a smaller window has pushed off-screen is dragged back on the
+  // next resize rather than being lost. Untouched (still corner-anchored) it is left be.
+  function clampIntoView() {
+    if (!bar || !bar.style.left) return;
+    applyPosition(parseFloat(bar.style.left), parseFloat(bar.style.top));
+  }
+
+  function savePosition() {
+    if (!bar || !bar.style.left) return;
+    try {
+      chrome.storage.local.set({
+        [POS_KEY]: { left: parseFloat(bar.style.left), top: parseFloat(bar.style.top) }
+      });
+    } catch { /* context gone */ }
+  }
+
+  function restorePosition() {
+    try {
+      chrome.storage.local.get(POS_KEY, got => {
+        if (chrome.runtime.lastError || !bar) return;
+        const p = got?.[POS_KEY];
+        if (p && Number.isFinite(p.left) && Number.isFinite(p.top)) applyPosition(p.left, p.top);
+      });
+    } catch { /* context gone */ }
+  }
+
+  function makeDraggable(handle) {
+    handle.addEventListener('pointerdown', ev => {
+      if (ev.button !== 0 || !bar) return;
+      ev.preventDefault();
+      const rect = bar.getBoundingClientRect();
+      const offX = ev.clientX - rect.left;
+      const offY = ev.clientY - rect.top;
+      bar.classList.add('phh-antbar-dragging');
+      try { handle.setPointerCapture(ev.pointerId); } catch { /* not capturable */ }
+
+      const move = e => applyPosition(e.clientX - offX, e.clientY - offY);
+      const end = e => {
+        handle.removeEventListener('pointermove', move);
+        handle.removeEventListener('pointerup', end);
+        handle.removeEventListener('pointercancel', end);
+        try { handle.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+        bar?.classList.remove('phh-antbar-dragging');
+        savePosition();
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', end);
+      handle.addEventListener('pointercancel', end);
+    });
   }
 
   function relabel() {
@@ -229,4 +302,5 @@
 
   self.PHH_SETTINGS.load().then(apply);
   self.PHH_SETTINGS.onChange(apply);
+  addEventListener('resize', clampIntoView);
 })();
