@@ -62,7 +62,8 @@ disabled on its own when the connector is running but has no radio configured.
 **LOG** opens a form pre-filled from the spot: reports defaulted by mode, transmit power
 remembered from your last contact, and the comment prefixed with the park. The frequency
 and mode are editable, because both are chosen by whoever posted the spot and both are
-sometimes wrong.
+sometimes wrong. The title line shows the activator's name, looked up from their POTA
+profile, so you can address them when you reply.
 
 **QSY** tunes in one click. Phone needs no configuration — the sideband follows the band.
 CW and the data modes are configurable, since rigs disagree on names: one wants `USB` for

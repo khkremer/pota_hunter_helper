@@ -199,6 +199,14 @@ both are sometimes wrong — an SSB spot that is really CW, a frequency drifted 
 automatic re-spot. Some spots carry no mode at all; the form is where that is supplied,
 and a contact without one is refused.
 
+**The title line carries the operator's name.** The spot feed does not have it, so
+`GET https://api.pota.app/stats/user/{call}` is called — public, no token — and the name
+appended to `<call> @ <reference>` when it arrives, which is after the form is already
+open. It is keyed on a bare callsign, so a compound spot is reduced to its base first
+(the slashed form 404s). The lookup is cached for the life of the worker, a miss (404 →
+empty string) included, so an unregistered call is not re-fetched on every open. Nothing
+waits on it: no name, or a slow lookup, just leaves the line as it was.
+
 ## Rig control
 
 POTA records what was *operated* — `SSB`, `FT8`, `CW`. A radio needs a demodulator name.
