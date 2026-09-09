@@ -209,6 +209,28 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
 .phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; }
 .phh-flash-bad { background: #b3261e !important; color: #fff !important; }
 
+/* --- tuning by clicking the frequency ---------------------------------------
+   The chips sit at the end of a variable-length list, so QSY lands somewhere
+   different on every row; the frequency column does not move. This decorates the
+   site's own cell, so it stays understated - and the class is added only while
+   tuning is actually available, which is what makes the plain state mean
+   "not offered" rather than "broken".
+
+   Dotted underline as well as a cursor: a cursor is invisible until you are
+   already on top of the thing, and colour alone may not carry meaning (FR-2.7). */
+.phh-freq {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.phh-freq:hover { background: rgba(127, 127, 127, .22); }
+/* Request in flight. Not a spinner: the cell is two centimetres of table. */
+.phh-freq-busy { opacity: .55; }
+/* Same flash vocabulary as the chips, but the cell keeps its own text - the
+   frequency is the site's data and the operator is reading it. */
+.phh-freq-ok  { background: #1b5e20 !important; color: #fff !important; }
+.phh-freq-bad { background: #b3261e !important; color: #fff !important; }
+
 .phh-check { display: flex; gap: 7px; align-items: center; margin-top: 10px; cursor: pointer; }
 .phh-check input { margin: 0; }
 .phh-check-label { font-size: 13px; }

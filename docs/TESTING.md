@@ -80,6 +80,14 @@ defect sat in it. The suite stayed green throughout, because it only ever loaded
 The parse section now walks all of `src/`. It promises nothing about behaviour; it promises
 each file can be parsed at all, which is the failure that hides best in an untested file.
 
+**The frequency cell is located here, but never clicked here.** The adapter tests pin
+which cell it is, against both captured layouts, and were checked by mutation — an
+off-by-one in the column, or a card matcher loosened to "any number", both fail. That
+matters because picking the *wrong* cell fails silently: it would just offer to tune from
+whatever that column happens to hold. What no test here covers is the click itself, the
+cursor and hover states, the flash, or the handler re-deriving the activation after a row
+has changed identity underneath it. Those need the live site.
+
 **Caches below the one you are bypassing are invisible here.** The confirmation fetch is
 correct in the suite and was correct against the live feed, and still failed in the browser,
 because `/v1/spots` is served `immutable, max-age=60` and the browser answered from its own

@@ -656,6 +656,60 @@ section('adapter: where annotations are mounted');
   check('card: mounts beside the park link', !!mount.querySelector('a[href*="#/park/"]'), true);
 }
 
+// The frequency cell is the click target for tuning, so locating the WRONG cell does
+// not fail loudly - it silently offers to tune from whatever that column happens to
+// hold. These pin it to the captured markup.
+section('adapter: locating the frequency cell');
+{
+  install(fixture('table.html'));
+  load('../src/content/adapters.js');
+  const found = self.PHH_ADAPTERS.detect();
+  const rows = found.adapter.findRows(found.container).filter(r => found.adapter.extract(r));
+
+  const text = r => (found.adapter.frequencyCell(r)?.textContent || '').trim();
+  check('table: finds the frequency for every row',
+    rows.every(r => /^\d[\d.]*/.test(text(r))), true);
+  check('table: the first row', text(rows[0]), '14215');
+  check('table: the second row', text(rows[1]), '14267');
+  // Digital rows render the mode alongside it - "14080.0 (FT4)". The cell is a click
+  // target, never a source of the frequency: that comes from the feed (DR-5.2). This
+  // records that the rendered text is not a bare number, so nobody is tempted later.
+  check('table: rendered text is not parseable as a bare frequency',
+    rows.some(r => /\(/.test(text(r))), true);
+
+  // One column left of the park cell, not a fixed index. Inserting a column ahead of
+  // the row must move both together - which is the whole reason for anchoring on the
+  // park link rather than counting from zero.
+  const row = rows[0];
+  const parkIdx = row.cells.findIndex(td => td.querySelector('a[href*="#/park/"]'));
+  check('table: it is the cell before the park cell',
+    found.adapter.frequencyCell(row) === row.cells[parkIdx - 1], true);
+
+  // Our own cell is appended, so it must not disturb this either.
+  found.adapter.mount(row);
+  check('table: unaffected by mounting our own cell', text(row), '14215');
+
+  // A header row has no park link and no frequency. Returning something for it would
+  // put a click handler on a column heading.
+  const header = found.adapter.findRows(found.container).find(r => !found.adapter.extract(r));
+  check('table: nothing for a row with no park link',
+    header ? found.adapter.frequencyCell(header) : null, null);
+}
+{
+  install(fixture('cards.html'));
+  load('../src/content/adapters.js');
+  const found = self.PHH_ADAPTERS.detect();
+  const cards = found.adapter.findRows(found.container).filter(c => found.adapter.extract(c));
+
+  const text = c => (found.adapter.frequencyCell(c)?.textContent || '').trim();
+  check('card: finds the frequency for every card',
+    cards.every(c => /\d[\d.]*\s*kHz/i.test(text(c))), true);
+  // Matching on the unit, not on "a number": the park reference and the spot count are
+  // also numbers sitting in list rows of the same class.
+  check('card: not the park reference',
+    cards.every(c => !/^[A-Z]{1,3}-\d/.test(text(c))), true);
+}
+
 // Captured markup is uniformly uppercase, so it cannot exercise the normalisation
 // that keeps DOM values comparable with feed records. Synthetic input for that,
 // deliberately not mixed into the real-markup fixtures.

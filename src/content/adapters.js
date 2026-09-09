@@ -53,6 +53,23 @@
       return { activator: activator.toUpperCase(), reference };
     },
 
+    // The frequency cell, for tuning by clicking the number itself.
+    //
+    // Located one column LEFT of the park cell, the same way the activator cell is
+    // located two columns left of it. Anchoring relatively means hiding or reordering
+    // columns moves all three together; an absolute index would not survive that, and
+    // data-v-* attributes are build-time hashes that change whenever the site is rebuilt.
+    //
+    // This returns the site's own element. Nothing here writes to it - see main.js for
+    // why a listener on it must never close over a spot.
+    frequencyCell(row) {
+      const link = row.querySelector(PARK_LINK);
+      if (!link) return null;
+      const cells = Array.from(row.cells || []);
+      const parkIdx = cells.findIndex(td => td.contains(link));
+      return parkIdx > 0 ? cells[parkIdx - 1] : null;
+    },
+
     // Annotations get a cell of their own, appended to the row.
     //
     // They must not go in the park cell: it carries width20 + ellipsis + no-wrap, so
@@ -115,6 +132,15 @@
       if (!activator) return null;
 
       return { activator: activator.toUpperCase(), reference };
+    },
+
+    // A card has no columns, so the frequency is found by what it says rather than by
+    // where it sits: the one list row reading like "21074.0 kHz (FT8)". Matching on the
+    // unit keeps this from latching onto the park reference or the spot count, which are
+    // also bare numbers.
+    frequencyCell(card) {
+      return Array.from(card.querySelectorAll('.v-list-item__content'))
+        .find(n => /\d[\d.]*\s*khz/i.test(n.textContent || '')) || null;
     },
 
     // Cards are not width-constrained the way table cells are, so annotations sit

@@ -215,6 +215,39 @@ The vocabularies do not line up, and bridging them is the substance of this feat
 A frequency in no amateur band is **not** refused — it is your radio and your call — but
 the control is marked and says so rather than tuning there silently.
 
+### The frequency itself tunes
+
+The chips are drawn in a fixed order but a variable *set*: `NEW PARK`, the region chip and
+the RBN detail chip each appear only on some rows, and the region chip's width varies with
+how many regions a park spans. `QSY` sits after all of them, so it lands somewhere
+different on every row. Working down the list means hunting for it each time — which is
+the opposite of what a dense list is for.
+
+So the frequency column tunes too. It is at a fixed position by construction, there is
+exactly one per row, and it is already what you are reading when you decide whether to
+chase a spot. The chip stays: it names the action, which a bare number cannot.
+
+Three things this must get right, and only the first is obvious:
+
+- **The cell is the site's, not ours.** Everything else the extension draws is rebuilt
+  wholesale when a row changes identity. This is only *decorated*, so it survives that
+  change — and rows are reused and repopulated continuously. A handler closing over a spot
+  would go stale silently and tune to a station the operator never chose. The **row** is
+  what the handler captures, since cells do not migrate between rows, and the activation is
+  resolved from the feed at the moment of the click.
+- **The number is a target, not a source.** The feed remains the only source of the
+  frequency (DR-5.2). The rendered text is not even a bare number on digital spots — it
+  reads `14080.0 (FT4)` — which is recorded in a test so nobody is tempted to parse it.
+- **The decoration is removed on shutdown.** Our own nodes are deleted when the context is
+  invalidated; a class on someone else's cell would otherwise be left behind, still
+  inviting a click that can no longer reach a radio.
+
+When tuning is unavailable the cell is left **plain** — no pointer, no underline, no
+hover — so the column reads as ordinary data, exactly as it does when rig control is
+switched off altogether. The reason is in the tooltip. The class is also what the handler
+checks before acting, so a cell decorated while the connector was up cannot act after it
+has gone down.
+
 ## Re-spotting — the one write to POTA
 
 Everything else in this extension reads. A re-spot is published: other hunters act on it

@@ -90,6 +90,14 @@
     observer?.disconnect();
     try {
       for (const n of document.querySelectorAll('.' + MARKER + ', td.phh-cell')) n.remove();
+      // Our own nodes can simply go. The frequency cells cannot: they belong to the site,
+      // and all we did was decorate them. Removing the decoration is the whole cleanup -
+      // left behind, the column would still invite a click that can no longer do anything,
+      // because the listener's only route to the radio is a worker we can no longer reach.
+      for (const n of document.querySelectorAll('.phh-freq')) {
+        n.classList.remove('phh-freq');
+        n.removeAttribute('title');
+      }
       delete document.documentElement.dataset.phhStats;
     } catch { /* the page may be tearing down too */ }
     console.info(`[PHH] stopped: ${why}. Reload the page to resume.`);
@@ -158,6 +166,29 @@
     return a;
   }
 
+  // Whether tuning is on offer at all, and what to say when it is not.
+  //
+  // One definition, because two controls now ask the question - the QSY chip and the
+  // frequency cell. Offering one and not the other would read as a bug in whichever
+  // the operator reached for.
+  //
+  // Unavailable when the connector is down, and also when it is up but reports no radio:
+  // a connector configured for logging only is a normal arrangement, and offering a
+  // control that cannot work is worse than not offering it.
+  function qsyAvailability() {
+    if (!settings.enableQsy) return { ok: false, why: '' };
+    if (connector.state !== 'ok') return { ok: false, why: connectorReason() };
+    if (!(connector.capabilities || []).includes('qsy')) {
+      return { ok: false, why: 'Your connector has no radio configured.' };
+    }
+    return { ok: true, why: '' };
+  }
+
+  const tuneTitle = (spot, band) => band
+    ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
+    : `${spot.frequency} kHz is in no amateur band — probably mistyped. ` +
+      'Tuning there anyway is up to you.';
+
   // Rebuilt wholesale on every identity change rather than appended to. Injected
   // nodes survive the site's in-place content patching, so a stale chip would
   // otherwise sit there looking authoritative while describing a different spot
@@ -224,23 +255,15 @@
 
     if (settings.enableQsy) {
       const q = document.createElement('button');
-      // Unavailable when the connector is down, and also when it is up but reports no
-      // radio - a connector configured for logging only is a normal arrangement, and
-      // offering a control that cannot work is worse than not offering it.
-      const noRig = connector.state === 'ok' && !(connector.capabilities || []).includes('qsy');
-      const off = connector.state !== 'ok' || noRig;
-      q.className = 'phh-chip phh-qsy' + (band || off ? '' : ' phh-warn');
+      const can = qsyAvailability();
+      q.className = 'phh-chip phh-qsy' + (band || !can.ok ? '' : ' phh-warn');
       q.textContent = 'QSY';
-      q.disabled = off;
-      q.title = off
-        ? (noRig ? 'Your connector has no radio configured.' : connectorReason())
-        : band
-          ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
-          : `${spot.frequency} kHz is in no amateur band — probably mistyped. Tuning there anyway is up to you.`;
+      q.disabled = !can.ok;
+      q.title = can.ok ? tuneTitle(spot, band) : can.why;
       q.addEventListener('click', ev => {
         ev.preventDefault();
         ev.stopPropagation();
-        qsyTo(row, spot, q);
+        qsyTo(row, spot, buttonReporter(q));
       });
       el.append(q);
     }
@@ -362,6 +385,12 @@
         // a property comparison unless something has actually moved.
         bound.adapter.mount(row);
 
+        // Re-asserted every pass for the same reason, and additionally because this one
+        // decorates an element the SITE owns: a re-patch can drop our class, and the
+        // connector can go up or down without any row changing identity. Both would
+        // otherwise leave the column looking clickable when it is not, or the reverse.
+        bindFrequency(row, spot);
+
         // Identity stamp, not badge-presence, is the only safe skip condition (FR-1.8).
         // The settings generation is folded in so a preference change re-renders
         // rows whose spot has not otherwise changed.
@@ -378,12 +407,68 @@
     }
   }
 
-  // Looks up the current feed record for an activation.
+  // Looks up the current feed record for whatever a row shows RIGHT NOW.
   //
   // Keyed on activator + reference, NOT spotId. spotId reflects the most recent spot for
   // an activation and changes every time anyone re-spots it - which for an RBN-fed CW
   // station is every few minutes. It identifies a record within one fetch; it does not
   // survive between them.
+  function spotForRow(row) {
+    const got = bound?.adapter.extract(row);
+    if (!got) return null;
+    return lastSpots.find(s => s.activator?.toUpperCase() === got.activator
+                            && s.reference?.toUpperCase() === got.reference) || null;
+  }
+
+  // Tuning by clicking the frequency itself.
+  //
+  // The chips sit at the end of a variable-length list - NEW PARK, the region chip and
+  // the RBN detail chip all come and go, and the region chip's width varies with how many
+  // regions a park spans - so QSY lands somewhere different on every row. Picking it out
+  // means hunting for it, which is miserable when working down the list. The frequency
+  // column does not move, and it is already what the operator is reading when deciding
+  // whether to tune.
+  //
+  // ⚠ This element belongs to the SITE. We never rebuild it, so unlike a chip it is NOT
+  // replaced when the row changes identity - and rows are reused and repopulated
+  // continuously. A handler closing over a spot would therefore go stale silently and
+  // tune to a station the operator never chose. What is captured is the ROW, which is
+  // stable because cells do not migrate between rows; the activation is resolved from the
+  // feed at the moment of the click.
+  //
+  // The frequency is never read from the cell's text either. It is displayed data, and
+  // the feed is the source of truth (DR-5.2).
+  function bindFrequency(row, spot) {
+    const cell = bound.adapter.frequencyCell?.(row);
+    if (!cell) return;
+
+    if (!cell.__phhFreqBound) {
+      cell.__phhFreqBound = true;
+      cell.addEventListener('click', ev => {
+        // The class is the single source of truth for whether this is on offer, and it
+        // is re-asserted below on every pass. Checking it here means a cell left over
+        // from when the connector was up cannot act after it has gone down.
+        if (!cell.classList.contains('phh-freq')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        const current = spotForRow(row);
+        if (!current) {
+          cellReporter(cell).flash({ cls: 'bad',
+            message: 'That row is no longer in the spot list.' });
+          return;
+        }
+        qsyTo(row, current, cellReporter(cell));
+      });
+    }
+
+    const can = qsyAvailability();
+    cell.classList.toggle('phh-freq', can.ok);
+    // Left plain when tuning is unavailable, so the column reads as ordinary data - the
+    // same as when rig control is switched off altogether. The tooltip carries the reason.
+    cell.title = can.ok ? tuneTitle(spot, PHH_BANDS.bandFor(spot.frequency)) : can.why;
+  }
+
   // Confirms the row still describes the activation this control was drawn for.
   //
   // This is the whole of FR-5.10, and it belongs at the moment the operator ACTS -
@@ -470,39 +555,75 @@
 
   // Tuning is one click, so the outcome has to report itself. The control briefly
   // carries the result rather than opening a dialog for it.
-  async function qsyTo(row, spot, button) {
+  // How the outcome is SHOWN differs between the two controls, so that part is passed
+  // in; what it MEANS does not, so that part lives here once.
+  async function qsyTo(row, spot, report) {
     const check = verifyRow(row, keyOf(spot));
-    if (!check.ok) { flashButton(button, 'bad', '?', check.why); return; }
+    if (!check.ok) { report.flash({ cls: 'bad', glyph: '?', message: check.why }); return; }
 
-    const original = button.textContent;
-    button.disabled = true;
-    button.textContent = '…';
+    report.busy(true);
     const res = await ask({ type: 'qsy', spot });
-    button.disabled = false;
-    button.textContent = original;
+    report.busy(false);
 
     const r = res?.ok ? res.result : null;
-    if (!r) return flashButton(button, 'bad', '!', 'The extension worker did not respond.');
+    report.flash(r ? qsyOutcome(r)
+      : { cls: 'bad', glyph: '!', message: 'The extension worker did not respond.' });
+  }
 
+  // One message table. It was written out inline when only the chip could tune; a second
+  // caller is exactly how two copies of one rule start to drift.
+  function qsyOutcome(r) {
     switch (r.state) {
       case 'tuned':
-        return flashButton(button, 'ok', '✓', `Tuned to ${r.hz} Hz ${r.mode}`);
+        return { cls: 'ok', glyph: '✓', message: `Tuned to ${r.hz} Hz ${r.mode}` };
       case 'invalid':
-        return flashButton(button, 'bad', '!', 'Not sent: ' + r.problems.join('; '));
+        return { cls: 'bad', glyph: '!', message: 'Not sent: ' + r.problems.join('; ') };
       case 'disabled':
-        return flashButton(button, 'bad', '!', 'Rig control is switched off in the options.');
+        return { cls: 'bad', glyph: '!', message: 'Rig control is switched off in the options.' };
       case 'too-old':
-        return flashButton(button, 'bad', '!',
-          'Your connector is too old for this extension — update it.');
+        return { cls: 'bad', glyph: '!',
+                 message: 'Your connector is too old for this extension — update it.' };
       case 'unreachable':
-        return flashButton(button, 'bad', '!',
-          `No answer from the connector at ${PHH_CONNECTOR.base(settings)}. Is it running?`);
+        return { cls: 'bad', glyph: '!',
+                 message: `No answer from the connector at ${PHH_CONNECTOR.base(settings)}. Is it running?` };
       case 'rejected':
       default:
         // rigctl's own message names the real fault - no such device, port busy,
         // unsupported mode - so it is passed through rather than summarised.
-        return flashButton(button, 'bad', '!', r.text || 'The radio did not accept it.');
+        return { cls: 'bad', glyph: '!', message: r.text || 'The radio did not accept it.' };
     }
+  }
+
+  // The chip is ours and its label is disposable, so it carries the result itself.
+  function buttonReporter(button) {
+    let label = null;
+    return {
+      busy(on) {
+        if (!button.isConnected) return;
+        if (on) { label = button.textContent; button.textContent = '…'; }
+        else if (label !== null) { button.textContent = label; }
+        button.disabled = on;
+      },
+      flash: ({ cls, glyph, message }) => flashButton(button, cls, glyph, message)
+    };
+  }
+
+  // The frequency cell shows the SITE's data, so its text is left alone: the result is a
+  // brief background flash and a tooltip that outlives it. Blanking a number the operator
+  // is reading, to show them a tick, would be a poor trade.
+  function cellReporter(cell) {
+    return {
+      busy: on => cell.classList.toggle('phh-freq-busy', on),
+      flash({ cls, message }) {
+        if (cls === 'bad') console.warn('[PHH]', message);
+        if (!cell.isConnected) return;
+        cell.classList.add('phh-freq-' + cls);
+        cell.title = message;
+        setTimeout(() => {
+          if (cell.isConnected) cell.classList.remove('phh-freq-' + cls);
+        }, cls === 'ok' ? 900 : 2500);
+      }
+    };
   }
 
   // Result shown on the control itself, and left in its tooltip afterwards so a failure
