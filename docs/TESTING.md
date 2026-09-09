@@ -105,6 +105,16 @@ prompt. Those need Node-RED reachable and the live page. The POST reply not bein
 new state is a fact about that flow, encoded in `interpretSelect` returning only
 `{state:'sent'}`; a test cannot prove the relay had not switched yet.
 
+**The scan is tested as pure arithmetic only.** `src/lib/scan.js` is fully covered:
+queue building from display-order pairs (normalise, dedupe, drop junk), the new-parks
+filter (including that it yields nothing rather than everything when signed out), the
+cursor wrapping both ways, resolving a pair against a live feed, what counts as tunable
+(gone, no mode, no frequency), and `seek()` walking past untunable entries and wrapping.
+What no test here exercises is the controller in `main.js` — the dwell timer, the
+`scrollIntoView`, the `phh-scanning` marker being re-asserted in `pass()`, pause on a
+manual QSY, the lap-boundary re-snapshot, or the panel. Those need the live site and a
+running connector. The soak-test counters do not cover the marker; watch it by eye.
+
 **One test is silently weaker on a UTC machine.** `spot: the feed stamps time as UTC
 without saying so` checks that a stamp with no zone marker is read as UTC. Where the
 machine's own zone *is* UTC, the buggy and correct readings coincide and the test passes

@@ -499,6 +499,82 @@ check('an unparseable address yields null, not a bad request',
   AN.origin({ antennaUrl: 'not a url' }), null);
 check('an empty address yields null', AN.origin({ antennaUrl: '' }), null);
 
+// ---------------------------------------------------------------- scan
+load('../src/lib/hunted.js');
+load('../src/lib/scan.js');
+const SC = self.PHH_SCAN;
+
+section('scan: building the queue from display-order pairs');
+{
+  const pairs = [
+    { activator: 'k1a', reference: 'us-1' },
+    { activator: 'K2B', reference: 'US-2' },
+    { activator: 'k1a', reference: 'us-1' },   // the same activation, listed again
+    { activator: 'K3C', reference: '' }         // unusable
+  ];
+  check('normalised, deduped, junk dropped', SC.buildQueue(pairs),
+    [{ activator: 'K1A', reference: 'US-1' }, { activator: 'K2B', reference: 'US-2' }]);
+
+  // US-1 is new, US-2 already worked.
+  const worked = new Set(['US-2']);
+  check('new parks only keeps the unworked',
+    SC.buildQueue(pairs, { newParksOnly: true, huntedParks: worked }),
+    [{ activator: 'K1A', reference: 'US-1' }]);
+  // Filter on with nothing to filter against is empty, not "everything".
+  check('new parks only with no hunted data yields nothing',
+    SC.buildQueue(pairs, { newParksOnly: true, huntedParks: null }), []);
+}
+
+section('scan: the cursor loops both ways');
+check('forward past the end wraps to 0', SC.step(2, 3, 1), 0);
+check('back from 0 wraps to the end', SC.step(0, 3, -1), 2);
+check('an empty queue stays put', SC.step(0, 0, 1), 0);
+
+section('scan: resolving a pair against the live feed, and what can be tuned');
+{
+  const spots = [
+    { activator: 'K1A', reference: 'US-1', frequency: '14050', mode: 'CW' },
+    { activator: 'K2B', reference: 'US-2', frequency: '7185', mode: '' }
+  ];
+  check('a live pair resolves',
+    SC.resolve({ activator: 'k1a', reference: 'us-1' }, spots).frequency, '14050');
+  check('a gone pair resolves to null',
+    SC.resolve({ activator: 'K9Z', reference: 'US-9' }, spots), null);
+  check('a normal spot is tunable', SC.tunable(spots[0]), { ok: true });
+  check('no mode is not tunable', SC.tunable(spots[1]).why, 'no mode');
+  check('a gone pair is not tunable', SC.tunable(null).why, 'gone');
+  check('no frequency is not tunable',
+    SC.tunable({ frequency: '', mode: 'CW' }).why, 'no frequency');
+}
+
+section('scan: seek skips what cannot be tuned, and wraps');
+{
+  const queue = [
+    { activator: 'A', reference: 'US-1' },
+    { activator: 'B', reference: 'US-2' },
+    { activator: 'C', reference: 'US-3' }
+  ];
+  const spots = [
+    { activator: 'A', reference: 'US-1', frequency: '14050', mode: 'CW' },
+    // B has dropped off the feed
+    { activator: 'C', reference: 'US-3', frequency: '7185', mode: 'SSB' }
+  ];
+  check('start (cursor -1) lands on the first tunable', SC.seek(queue, -1, spots, 1).cursor, 0);
+  check('forward from A skips gone B and lands on C', SC.seek(queue, 0, spots, 1).cursor, 2);
+  check('forward from C wraps back to A', SC.seek(queue, 2, spots, 1).cursor, 0);
+  check('back from A wraps to C', SC.seek(queue, 0, spots, -1).cursor, 2);
+  check('the resolved spot travels with the cursor',
+    SC.seek(queue, 0, spots, 1).spot.reference, 'US-3');
+  check('nothing tunable anywhere -> cursor -1', SC.seek(queue, 0, [], 1).cursor, -1);
+}
+
+section('scan: the dwell is clamped');
+check('a plain value', SC.dwellMs({ scanDwellSec: '5' }), 5000);
+check('too short is pulled up to the floor', SC.dwellMs({ scanDwellSec: '0' }), 2000);
+check('too long is pulled down to the ceiling', SC.dwellMs({ scanDwellSec: '900' }), 60000);
+check('not a number falls back to the default', SC.dwellMs({ scanDwellSec: 'x' }), 5000);
+check('missing falls back to the default', SC.dwellMs({}), 5000);
+
 // ---------------------------------------------------------------- spot (writes to POTA)
 load('../src/lib/spot.js');
 const SP = self.PHH_SPOT;

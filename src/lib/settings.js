@@ -65,7 +65,15 @@
     antennaLabels: 'KX3, HL2, AUX',
     // Seconds between status polls. Someone may throw the switch elsewhere, so the
     // control cannot assume its last write still holds.
-    antennaPollSec: '60'
+    antennaPollSec: '60',
+
+    // Scan: step the radio down the spot list, dwelling on each. Rides on rig control -
+    // it needs QSY switched on and a radio configured - so it asks for no permission of
+    // its own. Loops at the end of the list.
+    enableScan: false,
+    scanDwellSec: '5',
+    // Toggled on the panel itself, since it is flipped mid-session, but remembered.
+    scanNewParksOnly: false
   };
 
   const KEY = 'settings';

@@ -303,3 +303,94 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
 /* Same flash vocabulary as the row chips. */
 .phh-antbar-btn.phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; }
 .phh-antbar-btn.phh-flash-bad { background: #b3261e !important; color: #fff !important; }
+
+/* --- shared floating panel (floatpanel.js) -------------------------------
+   Used by the scan control. Same bottom-right, below-the-site placement as the
+   antenna panel, which still carries its own copy of this for now. */
+.phh-fpanel {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid GrayText;
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25);
+  font: 12px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  user-select: none;
+}
+.phh-fpanel-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: .5px;
+  opacity: .6;
+  padding: 0 4px;
+  cursor: grab;
+  touch-action: none;
+}
+.phh-fpanel-dragging,
+.phh-fpanel-dragging .phh-fpanel-tag { cursor: grabbing; }
+.phh-fpanel-body { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+/* --- scan control -------------------------------------------------------- */
+/* Stacked above the antenna panel (bottom: 12px) so the two do not overlap in
+   their default spots. */
+.phh-scanpanel { bottom: 56px; max-width: min(92vw, 460px); }
+.phh-scan-btn {
+  font: inherit;
+  min-width: 26px;
+  padding: 3px 7px;
+  border: 1px solid GrayText;
+  border-radius: 4px;
+  background: ButtonFace;
+  color: ButtonText;
+  cursor: pointer;
+}
+.phh-scan-btn:hover:not(:disabled) { background: rgba(127, 127, 127, .22); }
+.phh-scan-btn:disabled { opacity: .5; cursor: default; }
+.phh-scan-count {
+  font-variant-numeric: tabular-nums;
+  opacity: .8;
+  min-width: 44px;
+  text-align: center;
+}
+.phh-scan-filter { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.phh-scan-filter input { margin: 0; }
+.phh-scan-msg {
+  opacity: .75;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Rig control unavailable: the controls read as not pressable, like QSY does. */
+.phh-scanpanel.phh-scan-unavail .phh-scan-btn {
+  text-decoration: line-through;
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+/* The row the scan is tuned to right now. A class on the site's own row, re-asserted
+   every pass and stripped on stop / shutdown.
+
+   The solid marker is an inset box-shadow left bar with !important: the site's own
+   row backgrounds (Vuetify striping and hover) are more specific than a plain
+   background rule here and would hide it. Chrome renders inset box-shadow on a <tr>
+   even under border-collapse, and this is a Chrome extension. The background pulse on
+   top is best-effort - it shows where the site leaves the row background alone. */
+.phh-scanning {
+  box-shadow: inset 4px 0 0 0 #1b5e20 !important;
+  background-color: rgba(27, 94, 32, .16);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .phh-scanning { animation: phh-scan-pulse 1.6s ease-in-out infinite; }
+}
+@keyframes phh-scan-pulse {
+  0%, 100% { background-color: rgba(27, 94, 32, .22); }
+  50%      { background-color: rgba(27, 94, 32, .04); }
+}

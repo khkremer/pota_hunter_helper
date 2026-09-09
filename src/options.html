@@ -208,6 +208,30 @@
     </p>
   </fieldset>
 
+  <fieldset>
+    <legend>Scan</legend>
+    <p class="hint" style="margin:0 0 10px">A floating control that steps the radio down
+      the spot list, tuning each in turn and pausing on it. Needs <strong>rig control
+      (QSY) switched on</strong> above. It scans in the list's current on-screen order
+      and loops at the end.</p>
+
+    <label><input type="checkbox" data-key="enableScan">
+      <span><span class="name">Show the scan control</span>
+      <span class="hint">Uses the same connector and permission as QSY — nothing new to grant.</span></span></label>
+
+    <p style="margin:10px 0 0">
+      <label style="display:inline-flex;gap:6px;align-items:center;padding:0;flex-wrap:wrap">
+        <span class="hint">Dwell on each spot for</span>
+        <input type="text" data-key="scanDwellSec" size="4" inputmode="numeric" placeholder="5">
+        <span class="hint">seconds</span>
+      </label>
+    </p>
+    <p class="hint" style="margin:4px 0 0">Between 2 and 60. The panel has a
+      <strong>New parks</strong> toggle to scan only parks not in your hunter log, and a
+      <strong>◀</strong> button that pauses and steps back one. Drag it by the
+      <code>SCAN</code> handle.</p>
+  </fieldset>
+
   <!-- Developer self-test. HIDDEN unless SHOW_SELF_TEST is turned on in options.js:
        it means nothing to an ordinary user, and it posts a real spot. See the note
        there, and testRespot()/forceUnresolved in src/background.js. -->
