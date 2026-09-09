@@ -292,6 +292,54 @@ again if it changes — the same flow as the connector.
 Labels for the three positions are a setting (defaulting to the flow's own dashboard
 names), and so is the poll interval, clamped to a sane range. `All Off` is fixed.
 
+## Scanning the list
+
+Stepping the radio down the spot list, dwelling on each. It rides on rig control — no
+connector, no radio, no scan — and reuses the QSY path exactly.
+
+**The order and the arithmetic are pure; the DOM, the timer and the radio are not.**
+`src/lib/scan.js` builds the queue, wraps the cursor, resolves a pair to a live record,
+and decides what is tunable — all tested outside a browser. `main.js` owns the parts that
+cannot be: which row to mark, when to scroll, when to fire the next tune.
+
+**The queue is frozen at Start, in on-screen row order, as `{activator, reference}`
+pairs.** Row order — not the feed's — is what "down the list" means to the operator, so
+it is read by walking the rendered rows. The pair is the only key that survives what this
+codebase is built around: the list re-sorts on every re-spot, rows are reused, `spotId`
+changes constantly. Each step **re-resolves its pair against the current feed**, so a
+frequency corrected mid-scan is the one tuned.
+
+**It loops.** The cursor wraps at both ends — Back from the first entry lands on the
+last — and completing a lap re-takes the snapshot, so spots added since the last lap join
+and dead ones drop. An entry whose pair has left the feed, or whose spot has no mode
+(the connector would refuse it), is **skipped, not stalled on** — `seek()` walks past it
+within the same tick. If nothing in the whole queue is tunable, the scan pauses rather
+than spinning.
+
+**The current row is marked the way everything else is: re-asserted every pass.** The
+current pair changes as the scan steps, rows change identity underneath it, and
+`annotate()` is skipped by the identity stamp — so a one-time class add would drift onto
+the wrong row within seconds. `pass()` toggles `phh-scanning` on whichever row matches
+the current pair, every pass, and it is stripped on Stop and on shutdown like the
+frequency-cell decoration. The marker is an inset box-shadow with `!important`: the
+site's own row backgrounds are more specific than a plain rule here.
+
+**Manual tuning wins.** Clicking a frequency or the `QSY` chip while the scan runs pauses
+it — the operator has chosen a station, and the scan stepping off it a few seconds later
+would be wrong. Rig control going away mid-scan pauses it too, with the reason on the
+panel.
+
+**Back means pause and step back one.** The operator heard something and was too slow;
+Back parks the radio on the previous entry and stops the clock. Resume carries on forward
+from there. Dwell time is a setting, clamped 2–60 s. The new-parks filter (only
+references absent from the hunter log) is a toggle on the panel, since it is flipped
+mid-session, and it takes effect on the next lap rather than reshuffling the queue
+underfoot.
+
+The panel is a second floating control, built on the shared `src/content/floatpanel.js`
+(drag by a handle, position remembered in its own storage key, clamped on resize) — the
+antenna panel still carries its own copy of that until it is migrated.
+
 ## Re-spotting — the one write to POTA
 
 Everything else in this extension reads. A re-spot is published: other hunters act on it
@@ -432,11 +480,13 @@ src/lib/qsy.js             POTA mode -> radio mode, and the tune request
 src/lib/csv.js             RFC 4180 output
 src/lib/proxy.js           calling the local connector
 src/lib/antenna.js         building and reading the Node-RED antenna-switch calls
+src/lib/scan.js            scan queue, cursor arithmetic, what is tunable
 src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
 src/content/adapters.js    the only module aware of page markup
-src/content/main.js        matching, annotation, mutation handling
+src/content/main.js        matching, annotation, mutation handling, the scan
 src/content/logpanel.js    the log-a-contact form
+src/content/floatpanel.js  draggable position-remembered panel, shared
 src/content/antennabar.js  the floating antenna-switch control
 src/content/styles.css
 src/options.html/.js       preferences

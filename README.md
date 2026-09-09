@@ -96,6 +96,21 @@ throwing the switch elsewhere is reflected within one interval. If Node-RED is
 unreachable the buttons strike through; if Node-RED answers but the switch itself does
 not, they stay live but the control is marked.
 
+## Scanning the list
+
+A floating control that steps the radio down the spot list — tune, dwell, move on —
+and loops at the end. It needs rig control (QSY) switched on.
+
+**Start / Stop**, **Pause / Resume**, and **◀** which pauses and steps back one (wrapping
+to the end from the first spot), so you can go back to a station you were too slow to
+work. A **New parks** toggle scans only references not in your hunter log. Dwell time is
+configurable, 2–60 seconds. The row currently being tuned is marked in the list and
+scrolled into view.
+
+Scanning stops stepping the moment you tune something yourself, or if the connector goes
+away. It scans in the list's current on-screen order and re-reads the list each lap, so
+new spots join. Drag the panel by its `SCAN` handle.
+
 ## Exporting your log
 
 The options page downloads your complete hunter QSO log as a CSV file, one row per
@@ -116,11 +131,10 @@ itself, so they are not duplicated here.
 ## Roadmap
 
 Working today: the indicators, lookup links, logging single contacts, rig control, the
-antenna switch, and the log export.
+antenna switch, scanning the list, and the log export.
 
 Still to come: filtering the list to new parks only, park-to-park and multi-operator
-logging, custom log fields, scanning the list, an award progress panel, and rotator
-control.
+logging, custom log fields, an award progress panel, and rotator control.
 
 ## Documentation
 

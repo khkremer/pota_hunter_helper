@@ -43,6 +43,8 @@
         "src/lib/connector.js",
         "src/lib/spot.js",
         "src/lib/antenna.js",
+        "src/lib/scan.js",
+        "src/content/floatpanel.js",
         "src/content/adapters.js",
         "src/content/logpanel.js",
         "src/content/main.js",
