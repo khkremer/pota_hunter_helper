@@ -48,9 +48,9 @@ in the options, or the indicators will lag behind your log for the rest of the d
 
 ## Logging and rig control
 
-Both talk to a local connector — [POTAPlus_NodeProxy](https://github.com/khkremer/POTAPlus_NodeProxy)
-or anything serving the same endpoints — which forwards contacts to your logging program
-and tunes your radio via hamlib's `rigctl`.
+Both talk to a local connector — **pota-connector**, or anything serving the same
+endpoints — which forwards contacts to your logging program and tunes your radio via
+hamlib's `rigctl`.
 
 Both are **off until you configure them**, and Chrome asks permission for that one
 address when you switch either on.
