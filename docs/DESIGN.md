@@ -478,15 +478,19 @@ indicators that depend on it rather than guessing.
 ## Structure
 
 ```
-manifest.json              MV3; storage plus two host origins, nothing else
+manifest.json              MV3; storage, two host origins, and an optional origin
+                           requested at runtime for the connector / Node-RED address
 src/background.js          service worker; owns all network access and the token
 src/lib/bands.js           frequency -> band name
+src/lib/parks.js           what counts as a park reference
 src/lib/spotinfo.js        derived facts about a spot
 src/lib/hunted.js          "have I worked this?" over projected personal data
 src/lib/logqso.js          building and interpreting a log submission
 src/lib/qsy.js             POTA mode -> radio mode, and the tune request
+src/lib/connector.js       speaking the local connector's v1 API
+src/lib/spot.js            building and reading a re-spot
 src/lib/csv.js             RFC 4180 output
-src/lib/proxy.js           calling the local connector
+src/lib/proxy.js           the GET/POST plumbing the connector and antenna calls share
 src/lib/antenna.js         building and reading the Node-RED antenna-switch calls
 src/lib/scan.js            scan queue, cursor arithmetic, what is tunable
 src/lib/jwt.js             token expiry only - no verification

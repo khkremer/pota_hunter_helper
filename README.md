@@ -20,7 +20,7 @@ Each spot gains a row of chips. Every one can be switched off individually.
 | `self` `hunter` `auto` | Who spotted it: the activator, another operator, or automation. |
 | `23dB 22wpm` | Signal strength and code speed, from Reverse Beacon reports. |
 | *comment* | The activator's own most recent words — `QRT`, `3-fer: US-1585 US-4567`, `QSY 20m`. |
-| `QSY` | Tunes your radio to the spot. |
+| `QSY` | Tunes your radio to the spot — or click the frequency itself, which stays put while the chips before it come and go. |
 | `LOG` | Logs the contact. |
 | `QRZ` `RBN` `PSK` | Look the activator up. |
 
@@ -68,6 +68,11 @@ profile, so you can address them when you reply.
 **QSY** tunes in one click. Phone needs no configuration — the sideband follows the band.
 CW and the data modes are configurable, since rigs disagree on names: one wants `USB` for
 FT8, another `PKTUSB` or `DATA-U`, and CW may need `CWR`.
+
+The frequency cell itself does the same thing. The chip's position drifts row to row —
+it comes after whichever of `NEW PARK`, the region chip and the RBN detail chip happen to
+be present — so the frequency, which never moves, is the faster target once you're
+working down the list rather than clicking one spot.
 
 ## Re-spotting
 
