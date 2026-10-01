@@ -394,3 +394,20 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
   0%, 100% { background-color: rgba(27, 94, 32, .22); }
   50%      { background-color: rgba(27, 94, 32, .04); }
 }
+
+/* The row being worked, picked by clicking it. Blue so it reads as distinct from the
+   green scan marker when both land on the same row. */
+.phh-selected {
+  box-shadow: inset 0 0 0 2px #1565c0 !important;
+  background-color: rgba(21, 101, 192, .14) !important;
+}
+@media (prefers-color-scheme: dark) {
+  .phh-selected {
+    box-shadow: inset 0 0 0 2px #64b5f6 !important;
+    background-color: rgba(100, 181, 246, .18) !important;
+  }
+}
+.phh-selected.phh-scanning { box-shadow: inset 4px 0 0 0 #1b5e20, inset 0 0 0 2px #1565c0 !important; }
+@media (prefers-color-scheme: dark) {
+  .phh-selected.phh-scanning { box-shadow: inset 4px 0 0 0 #1b5e20, inset 0 0 0 2px #64b5f6 !important; }
+}
