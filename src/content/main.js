@@ -51,7 +51,8 @@
   // The row the operator is working, picked by clicking it. The list re-sorts under the
   // operator while they hunt, so the highlight follows the activation, not the element:
   // stored as the stable activator|reference key and re-asserted on every pass, the same
-  // way the scan marker is. Cleared by clicking the row again or by logging the contact.
+  // way the scan marker is. Set by clicking the row or tuning to it with QSY; cleared by
+  // clicking the row again or by logging the contact.
   let selectedKey = null;
 
   // Set once the extension context is gone; everything then becomes a no-op.
@@ -622,8 +623,13 @@
     if (!got) return;
 
     const k = key(got.activator, got.reference);
-    selectedKey = selectedKey === k ? null : k;
-    // Painted now rather than on the next frame, so the click feels immediate.
+    selectRow(selectedKey === k ? null : k);
+  }
+
+  function selectRow(k) {
+    selectedKey = k;
+    if (!bound) return;
+    // Painted now rather than on the next frame, so it feels immediate.
     for (const r of bound.adapter.findRows(bound.container)) markSelectedRow(r, bound.adapter.extract(r));
   }
 
@@ -644,6 +650,10 @@
     report.busy(false);
 
     const r = res?.ok ? res.result : null;
+    // Tuning to a spot means working it, so it becomes the highlighted row - always set,
+    // never toggled, so re-tuning a row already highlighted keeps it. Only once the radio
+    // has actually gone there: a failed QSY leaves whatever the operator was working.
+    if (r?.state === 'tuned') selectRow(key(spot.activator?.toUpperCase(), spot.reference?.toUpperCase()));
     report.flash(r ? qsyOutcome(r)
       : { cls: 'bad', glyph: '!', message: 'The extension worker did not respond.' });
   }
