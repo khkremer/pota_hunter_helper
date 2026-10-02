@@ -150,6 +150,8 @@ logging, custom log fields, an award progress panel, and rotator control.
 
 - [docs/DESIGN.md](docs/DESIGN.md) — how it works and why it is built this way
 - [docs/TESTING.md](docs/TESTING.md) — running the tests, and diagnosing a misbehaving install
+- [docs/SPOT_HUNTED.md](docs/SPOT_HUNTED.md) — how a re-spot from the log form hides the spot
+  on pota.app's own list, the way a re-spot through the site does
 
 ## Licence
 
