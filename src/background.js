@@ -425,7 +425,7 @@ function holdWorkerUp() {
 // as a self-test failure. A test mode that ordinary use can wander into is the wrong
 // shape, however loudly it announces itself.
 
-async function respot(msg) {
+async function respot(msg, sender) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableRespot) return { state: 'disabled' };
 
@@ -479,6 +479,20 @@ async function respot(msg) {
 
     const result = self.PHH_SPOT.interpret(res.status, await res.text().catch(() => ''));
 
+    // Best-effort mirror of what pota.app's own respot dialog does on success: tell the
+    // live page's own Vuex store the spot is hunted, so its own reactive spot list hides
+    // it exactly the way a manual respot through pota.app itself would. A failure here
+    // (pota.app's internals changed, tab closed mid-request) must never affect the respot
+    // result below - it's a UI nicety layered on a respot that has already landed.
+    if (result.state === 'spotted' && sender?.tab?.id != null) {
+      markHuntedOnPage(sender.tab.id, {
+        activator: built.body.activator,
+        reference: built.body.reference,
+        mode: built.body.mode,
+        frequency: built.body.frequency
+      }).catch(err => console.warn('[PHH] session-hunted page mark failed:', err));
+    }
+
     // Only the self-test sets this - see the note above.
     // The spot has already landed at this point; only the reply is being discarded, so
     // the caller is forced down the same path as a worker that was reclaimed mid-request.
@@ -497,6 +511,26 @@ async function respot(msg) {
   } finally {
     release();
   }
+}
+
+// Dispatches pota.app's own `addHunted` Vuex action directly on the live page, the same
+// action its own respot dialog calls after a successful POST /spot. This is not a public
+// API - it's reverse-engineered from pota.app's client bundle (see docs/SPOT_HUNTED.md) -
+// so it's wrapped in try/catch on the page side: if pota.app's internals change, this
+// silently stops working rather than throwing anywhere that matters.
+async function markHuntedOnPage(tabId, payload) {
+  await chrome.scripting.executeScript({
+    target: { tabId },
+    world: 'MAIN',
+    func: (e) => {
+      try {
+        document.querySelector('#app')?.__vue__?.$store?.dispatch('addHunted', e);
+      } catch (_) {
+        // pota.app's internal Vue/Vuex structure may have changed; nothing to do here.
+      }
+    },
+    args: [payload]
+  });
 }
 
 // Answers "did my spot actually go out?" after an unresolved POST.
@@ -609,16 +643,16 @@ const handlers = {
   antennaStatus: () => antennaStatus().then(result => ({ ok: true, result })),
   antennaSelect: msg => antennaSelect(msg).then(result => ({ ok: true, result })),
   pingAntenna: () => pingAntenna().then(result => ({ ok: true, result })),
-  respot: msg => respot(msg).then(result => ({ ok: true, result })),
+  respot: (msg, sender) => respot(msg, sender).then(result => ({ ok: true, result })),
   confirmSpot: msg => confirmSpot(msg).then(result => ({ ok: true, result })),
   // Developer self-test; the options page is the only thing that can send this.
   testRespot: () => testRespot().then(result => ({ ok: true, result }))
 };
 
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handler = handlers[msg?.type];
   if (!handler) return false;
-  handler(msg)
+  handler(msg, sender)
     .then(sendResponse)
     // Failures are reported, never swallowed (NFR-3.1).
     .catch(err => sendResponse({ ok: false, error: String(err.message || err) }));

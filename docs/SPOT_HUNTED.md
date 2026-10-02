@@ -1,0 +1,113 @@
+# A second "hunted" signal, and how respotting actually clears it
+
+Found while building `pota_proxy` (a separate mobile viewer for this same spot list). The part
+that matters is now implemented here — see **What this extension does** below. The working
+reference implementation is `pota_proxy/lib/potaApi.js` (`markSessionHunted`,
+`getSessionOptimistic`, `fetchSpotHunted`), `lib/spot.js`, and the `/api/spots` / `/api/respot`
+handlers in `pota_proxy/server.js`. Revised once already: the first version of this document
+recommended re-fetching `GET /spot/hunted/{callsign}` right after a respot as the mechanism —
+that turned out to be wrong. Read on for what actually makes a row disappear.
+
+## The two things pota.app's own site does after a successful respot
+
+Its spot-dialog `save()` method (`js/app.<hash>.js`, search for `"/spot"`):
+
+```js
+save() {
+  const e = { activator, spotter, frequency, reference, mode, source: "Web", comments };
+  axios.post("https://api.pota.app/spot", e).then((o) => {
+    this.$store.commit("SET_SPOTS", o.data);      // refresh the list from the POST's own reply
+    this.$store.dispatch("addHunted", e);          // mark it hunted LOCALLY, right now
+  });
+}
+```
+
+**`addHunted` is a pure client-side, in-memory Vuex mutation** — it derives the band from the
+posted frequency and pushes `{activator, reference, band, mode}` straight into the store's own
+`hunted` array, synchronously, before any network round trip could possibly confirm it server
+side:
+
+```js
+addHunted(t, e) {
+  const band = /* derived from e.frequency against the adif band table */;
+  if (!hunted.some(h => h.activator == e.activator && h.reference == e.reference
+                      && h.band == band && h.mode == e.mode)) {
+    hunted.push({ activator: e.activator, reference: e.reference, band, mode: e.mode });
+  }
+}
+```
+
+**This is what makes the row disappear instantly** — not a fast follow-up fetch of anything.
+There is a real endpoint that carries the same information server-side —
+
+```
+GET https://api.pota.app/spot/hunted/{callsign}
+```
+
+— public, no `authorization` header, confirmed live (`curl -s
+https://api.pota.app/spot/hunted/K5KHK` → `[{"activator":"W4BD","reference":"US-9935",
+"mode":"CW","band":"40m"}, ...]`, note `band` comes back **lower-case**, unlike
+`src/lib/bands.js`'s output) — but pota.app's own client only polls it every **600 seconds**
+(its `refreshHuntedCountdown` timer; `GET /v1/spots` itself is polled every **60 seconds**, both
+read directly out of the bundle rather than assumed). If the disappearing behavior depended on
+that endpoint, it would take up to ten minutes, not be instant. **The endpoint is evidence the
+mark exists server-side too; it is not the mechanism the UI relies on.** The first version of
+this document got that backwards.
+
+## How this differs from what the extension already uses
+
+`src/lib/hunted.js` and `background.js` already fetch two endpoints, both **authenticated** and
+both **slow-moving**: `/user/stats/hunter/park` and `/user/award/progress/hunter/allrefs`, cached
+for `HUNTED_TTL_MS` (12 hours) because they reflect the full career award pipeline.
+
+This is a third, different thing: a **local, optimistic, session-scoped** mark keyed on
+`activator + reference + band + mode` (not just the park), set the instant your own respot
+succeeds, with no server round trip needed to confirm it. **Respotting is the trigger, not a
+confirmed QSO** — this reflects "I interacted with this spot," matching pota.app's own semantics
+exactly, but worth surfacing wherever it's used so it doesn't read as equivalent to the
+award-tracked `NEW PARK` indicator.
+
+## What this extension does
+
+The smallest version that works: after `respot()` in `background.js` gets `state ===
+'spotted'`, `markHuntedOnPage()` injects into the tab the request came from (`world: 'MAIN'`,
+via the `scripting` permission) and dispatches pota.app's **own** `addHunted` action with the
+posted `{activator, reference, mode, frequency}`. pota.app's store then derives the band and
+hides the row exactly as its own respot dialog would.
+
+- It reaches into pota.app's internals (`#app.__vue__.$store`), which are not an API. Both
+  sides swallow failure: if the site changes, rows simply stop disappearing and the respot
+  result is unaffected.
+- Not every time, observed in use. Known gaps: a respot whose reply was lost and was only
+  confirmed afterwards from the feed (`confirmSpot`) is not marked, and the options-page
+  self-test has no tab to mark. Nothing in the extension's own chips reads this mark.
+- The mark lives in the page's memory, so it resets on reload — the same as pota.app's own.
+
+## Fuller integration (not done)
+
+The design originally proposed — kept for if the in-page dispatch stops being good enough:
+
+- A new pure module (`src/lib/sessionHunted.js`, DOM-free like the rest of `src/lib/`): a
+  matcher `isSessionHunted({activator, reference, band, mode}, sessionHuntedSet)` and a key
+  builder, keying on the same four upper-cased fields pota.app itself uses.
+- `background.js`: a plain in-memory `Map`/`Set` (not `chrome.storage` — this should reset when
+  the worker does, the same way pota.app's own copy resets on a page reload) holding marks for
+  the signed-in callsign.
+- `respot()` in `background.js`: on `state === 'spotted'`, call the mark function with the
+  posted `{activator, reference, mode}` and the band derived via `PHH_BANDS.bandFor(frequency)` —
+  **before** worrying about anything server-side. This is the whole fix; everything else here is
+  secondary.
+- Optionally, also fetch `GET /spot/hunted/{callsign}` (public, no token) on the existing
+  `requestHunted()` cadence, purely as a backstop that survives a worker restart — pota_proxy
+  does this too (`fetchSpotHunted`, cached 600s to match the site's own polling), but it is not
+  load-bearing for the instant-disappear behavior.
+- `main.js` / indicators: decide whether this feeds the existing `NEW PARK` chip (suppress it
+  once session-hunted, matching pota.app's own filter semantics more closely) or gets its own
+  chip. Either changes `annotate()` and the `phh-need-park` logic in `src/lib/hunted.js`.
+
+## Reproducing this if pota.app's bundle changes
+
+The hashes in the script tags (`app.<hash>.js`) change on every deploy. To relocate this logic
+later: fetch `https://pota.app/`, grab the `app.*.js` URL from the `<script>` tag, and search it
+for `"/spot"` (the dialog's `save()`, right next to the `addHunted` dispatch), for `addHunted:`
+(the mutation itself), and for `refreshCountdown`/`refreshHuntedCountdown` (the polling cadence).

@@ -9,6 +9,7 @@ tmp/
 *.swo
 .*.sw?
 *.outerHTML.txt
+resume.sh
 
 node_modules/
 npm-debug.log*
