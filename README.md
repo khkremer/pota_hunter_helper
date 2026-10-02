@@ -26,6 +26,10 @@ Each spot gains a row of chips. Every one can be switched off individually.
 
 Preferences take effect immediately, without reloading the page.
 
+Click a spot's row to highlight it while you work it — tuning to it with `QSY` (or the
+frequency) highlights it too. The highlight follows the activation as the list re-sorts,
+and clears when you click the row again or log the contact.
+
 ## Install
 
 1. `chrome://extensions` → enable **Developer mode**

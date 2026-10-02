@@ -48,6 +48,13 @@
   let scanUi = null;      // { start, pause, back, count, filter, msg } control refs
   let scanMsgTimer = null;
 
+  // The row the operator is working, picked by clicking it. The list re-sorts under the
+  // operator while they hunt, so the highlight follows the activation, not the element:
+  // stored as the stable activator|reference key and re-asserted on every pass, the same
+  // way the scan marker is. Set by clicking the row or tuning to it with QSY; cleared by
+  // clicking the row again or by logging the contact.
+  let selectedKey = null;
+
   // Set once the extension context is gone; everything then becomes a no-op.
   let dead = false;
   const timers = [];
@@ -113,6 +120,7 @@
       }
       // Same reasoning for the scan marker: it is a class on the site's own row.
       for (const n of document.querySelectorAll('.phh-scanning')) n.classList.remove('phh-scanning');
+      for (const n of document.querySelectorAll('.phh-selected')) n.classList.remove('phh-selected');
       delete document.documentElement.dataset.phhStats;
     } catch { /* the page may be tearing down too */ }
     console.info(`[PHH] stopped: ${why}. Reload the page to resume.`);
@@ -381,6 +389,9 @@
     try {
       for (const row of adapter.findRows(container)) {
         const got = adapter.extract(row);
+        // Before any skip below: a reused row that no longer matches must lose the
+        // highlight, or it would mark whatever the site has repopulated it with.
+        markSelectedRow(row, got);
         if (!got) continue;
 
         const spot = index.get(key(got.activator, got.reference));
@@ -539,6 +550,16 @@
       const res = await ask({ type: 'logQso', spot: record, input });
       if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
 
+      // Logged (or already in the log): this one is done, so let go of the highlight.
+      // Only if it is still the selected row - the operator may have picked another
+      // while the form was open.
+      const st = res.result?.state;
+      if ((st === 'logged' || st === 'duplicate') &&
+          selectedKey === key(record.activator?.toUpperCase(), record.reference?.toUpperCase())) {
+        selectedKey = null;
+        schedule();
+      }
+
       // Spotting is attempted after logging and reported separately. The two are
       // independent: a spot that fails must not suggest the contact was not logged,
       // and a contact that was already in the log is still worth spotting.
@@ -580,6 +601,38 @@
     });
   }
 
+  // ---------------------------------------------------------------- row highlight
+
+  function markSelectedRow(row, got) {
+    row.classList.toggle('phh-selected',
+      !!selectedKey && !!got && key(got.activator, got.reference) === selectedKey);
+  }
+
+  // One delegated listener rather than one per row: rows are reused, and this needs no
+  // per-row state. Clicks on anything interactive - the park link, our chips, the
+  // frequency cell when it tunes - are left alone; those either stop propagation
+  // themselves or mean something else. A drag that selected text is not a click either.
+  function onRowClick(ev) {
+    if (dead || !bound || ev.button !== 0) return;
+    const t = ev.target;
+    if (!(t instanceof Element) || t.closest('a, button, input, select, textarea, label, .phh-cell')) return;
+    if (String(getSelection?.() || '').trim()) return;
+
+    const row = bound.adapter.findRows(bound.container).find(r => r.contains(t));
+    const got = row && bound.adapter.extract(row);
+    if (!got) return;
+
+    const k = key(got.activator, got.reference);
+    selectRow(selectedKey === k ? null : k);
+  }
+
+  function selectRow(k) {
+    selectedKey = k;
+    if (!bound) return;
+    // Painted now rather than on the next frame, so it feels immediate.
+    for (const r of bound.adapter.findRows(bound.container)) markSelectedRow(r, bound.adapter.extract(r));
+  }
+
   // Tuning is one click, so the outcome has to report itself. The control briefly
   // carries the result rather than opening a dialog for it.
   // How the outcome is SHOWN differs between the two controls, so that part is passed
@@ -597,6 +650,10 @@
     report.busy(false);
 
     const r = res?.ok ? res.result : null;
+    // Tuning to a spot means working it, so it becomes the highlighted row - always set,
+    // never toggled, so re-tuning a row already highlighted keeps it. Only once the radio
+    // has actually gone there: a failed QSY leaves whatever the operator was working.
+    if (r?.state === 'tuned') selectRow(key(spot.activator?.toUpperCase(), spot.reference?.toUpperCase()));
     report.flash(r ? qsyOutcome(r)
       : { cls: 'bad', glyph: '!', message: 'The extension worker did not respond.' });
   }
@@ -1094,6 +1151,8 @@
       refresh();
     }
   }
+
+  document.addEventListener('click', onRowClick);
 
   addEventListener('hashchange', () => {
     if (!onSpotsPage()) unbind('left spots page');
