@@ -792,8 +792,12 @@
   function scanFlash(text) {
     if (!scanUi) { console.info('[PHH] scan:', text); return; }
     scanUi.msg.textContent = text;
+    scanUi.msgIsReason = false;
     clearTimeout(scanMsgTimer);
-    scanMsgTimer = setTimeout(() => { if (scanUi) scanUi.msg.textContent = ''; }, 4000);
+    // Re-rendered afterwards so a standing reason, if there is one, comes back.
+    scanMsgTimer = setTimeout(() => {
+      if (scanUi) { scanUi.msg.textContent = ''; renderScanUi(); }
+    }, 4000);
   }
 
   function scanReason() {
@@ -981,7 +985,15 @@
       : (can.ok ? 'ready' : '');
 
     scanPanel.el.classList.toggle('phh-scan-unavail', !scan.on && !can.ok);
-    if (!scan.on && !can.ok && !scanUi.msg.textContent) scanUi.msg.textContent = scanReason();
+    // The standing "why not" line is owned here and kept current: replaced when the
+    // reason changes, and cleared once the scan can run. It used to be written once and
+    // never cleared, so the "Checking…" shown before the first connector answer stuck
+    // around with QSY working fine. A transient scanFlash message is never overwritten.
+    if (scanUi.msgIsReason || !scanUi.msg.textContent) {
+      const reason = !scan.on && !can.ok ? scanReason() : '';
+      scanUi.msg.textContent = reason;
+      scanUi.msgIsReason = !!reason;
+    }
   }
 
   function applyScanSettings() {
