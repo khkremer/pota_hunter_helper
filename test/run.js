@@ -901,6 +901,55 @@ install('<div><p>no spot list here</p></div>');
 load('../src/content/adapters.js');
 check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
 
+// next.pota.app (beta) - one adapter across its three views, against markup captured
+// from the live beta. Every view carries data-spot-activator; the column order differs
+// between the two table views, so anything positional would pass one and fail the other.
+{
+  const NEXT_SPOTS = [
+    { activator: 'DF9HC', reference: 'DE-0604' },
+    { activator: 'K4SWL/P', reference: 'US-4567' }
+  ];
+  for (const [file, view, freqText] of [
+    ['next-list.html', 'list', '3543'],
+    ['next-table.html', 'table', '3543'],
+    ['next-cards.html', 'cards', '3543 kHz (CW)']
+  ]) {
+    section(`adapter: next.pota.app ${view} view (captured markup)`);
+    install(fixture(file));
+    load('../src/content/adapters.js');
+    const A = self.PHH_ADAPTERS.nextAdapter;
+    const c = A.findContainer();
+    check(`${view}: container is #main-content`, c ? c.getAttribute('id') : null, 'main-content');
+    if (!c) continue;
+    const rows = A.findRows(c);
+    // The drawer's /park/new link is outside #main-content and must never become a row.
+    check(`${view}: one row per spot, drawer ignored`, rows.length, 2);
+    check(`${view}: activator + reference`, rows.map(r => A.extract(r)), NEXT_SPOTS);
+
+    const freq = A.frequencyCell(rows[0]);
+    check(`${view}: frequency located`, freq ? freq.textContent.trim() : null, freqText);
+
+    const before = rows[0].children.length;
+    const m1 = A.mount(rows[0]);
+    A.mount(rows[0]); A.mount(rows[0]);
+    check(`${view}: mount is idempotent`, A.mount(rows[0]) === m1, true);
+    check(`${view}: mount adds exactly one node`,
+      view === 'cards' ? rows[0].querySelectorAll('.phh-card-cell').length : rows[0].children.length - before, 1);
+    check(`${view}: mount is not the clipped park-name cell`, /ellipsis/.test(m1.getAttribute('class') || ''), false);
+    check(`${view}: extraction unaffected by mounting`, A.extract(rows[0]), NEXT_SPOTS[0]);
+  }
+
+  section('adapter: next.pota.app spots without a park reference are skipped');
+  install('<main id="main-content"><table><tbody>' +
+    '<tr data-spot-activator="W1AW"><td><a href="/park/new">New</a></td></tr>' +
+    '<tr data-spot-activator=""><td><a class="ref-pill" href="/park/US-0001">US-0001</a></td></tr>' +
+    '</tbody></table></main>');
+  load('../src/content/adapters.js');
+  const A = self.PHH_ADAPTERS.nextAdapter;
+  check('no reference, no activator: nothing extracted',
+    A.findRows(A.findContainer()).map(r => A.extract(r)), [null, null]);
+}
+
 // ----------------------------------------------------------------
 // ---------------------------------------------------------------- proxy wiring
 // Async, so it runs from a function rather than inline - the runner is CommonJS

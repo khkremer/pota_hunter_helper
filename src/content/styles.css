@@ -411,3 +411,8 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
 @media (prefers-color-scheme: dark) {
   .phh-selected.phh-scanning { box-shadow: inset 4px 0 0 0 #1b5e20, inset 0 0 0 2px #64b5f6 !important; }
 }
+
+/* next.pota.app card view: our controls sit in a strip at the foot of the card. */
+.phh-card-cell {
+  padding: 4px 16px 10px;
+}

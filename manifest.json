@@ -15,6 +15,7 @@
   ],
   "host_permissions": [
     "https://pota.app/*",
+    "https://next.pota.app/*",
     "https://api.pota.app/*"
   ],
   "optional_host_permissions": [
@@ -51,6 +52,28 @@
         "src/content/actions.js",
         "src/content/main.js",
         "src/content/antennabar.js"
+      ],
+      "css": [
+        "src/content/styles.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://next.pota.app/*"
+      ],
+      "js": [
+        "src/lib/settings.js",
+        "src/lib/bands.js",
+        "src/lib/parks.js",
+        "src/lib/logqso.js",
+        "src/lib/qsy.js",
+        "src/lib/connector.js",
+        "src/lib/spot.js",
+        "src/content/adapters.js",
+        "src/content/logpanel.js",
+        "src/content/actions.js",
+        "src/content/next.js"
       ],
       "css": [
         "src/content/styles.css"

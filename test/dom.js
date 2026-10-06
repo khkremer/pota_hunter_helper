@@ -1,9 +1,10 @@
 // A minimal DOM good enough to run the layout adapters outside a browser.
 //
 // Not a general HTML engine - it implements exactly the surface adapters.js uses:
-// getAttribute, querySelector(All), textContent, parentElement, contains, and .cells
-// on a <tr>. Selector support is likewise limited to the forms actually used:
-// tag, .class, [attr*="value"], and descendant combinators.
+// getAttribute, querySelector(All), closest, textContent, parentElement, contains,
+// tagName, lastElementChild, and .cells on a <tr>. Selector support is likewise limited
+// to the forms actually used: tag, #id, .class, [attr], [attr*="value"] (and ^=, $=, =),
+// and descendant combinators.
 //
 // The point is to let the adapters be tested against captured markup, so a change to
 // pota.app's page structure fails a test run rather than silently emptying the
@@ -24,6 +25,15 @@ class Node {
   setAttribute(name, value) { this.attrs[name] = String(value); }
 
   get className() { return this.attrs.class || ''; }
+  get tagName() { return this.tag.toUpperCase(); }
+  get lastElementChild() {
+    const els = this.children.filter(c => c.isElement);
+    return els[els.length - 1] || null;
+  }
+  closest(sel) {
+    for (let n = this; n; n = n.parentElement) if (n.isElement && matches(n, sel, null)) return n;
+    return null;
+  }
   set className(v) { this.attrs.class = String(v); }
 
   appendChild(child) {
@@ -56,19 +66,21 @@ class Node {
 // --- selector matching -------------------------------------------------------
 
 function parseSimple(part) {
-  const m = /^([a-z0-9-]*)((?:\.[^.\[]+)*)((?:\[[^\]]+\])*)$/i.exec(part);
+  const m = /^([a-z0-9-]*)(#[a-z0-9_-]+)?((?:\.[^.\[#]+)*)((?:\[[^\]]+\])*)$/i.exec(part);
   if (!m) throw new Error(`unsupported selector: ${part}`);
-  const [, tag, classes, attrs] = m;
+  const [, tag, id, classes, attrs] = m;
   return {
     tag: tag || null,
+    id: id ? id.slice(1) : null,
     classes: classes ? classes.split('.').filter(Boolean) : [],
-    attrs: [...attrs.matchAll(/\[([a-z-]+)([*^$]?=)"([^"]*)"\]/gi)]
-      .map(([, name, op, value]) => ({ name, op, value }))
+    attrs: [...attrs.matchAll(/\[([a-z-]+)(?:([*^$]?=)"([^"]*)")?\]/gi)]
+      .map(([, name, op, value]) => ({ name, op: op || null, value }))
   };
 }
 
 function matchesSimple(node, s) {
   if (s.tag && node.tag !== s.tag) return false;
+  if (s.id && node.getAttribute('id') !== s.id) return false;
   if (s.classes.length) {
     const cls = (node.getAttribute('class') || '').split(/\s+/);
     if (!s.classes.every(c => cls.includes(c))) return false;
@@ -91,7 +103,7 @@ function matches(node, sel, root) {
   let i = parts.length - 2, cur = node.parentElement;
   while (i >= 0) {
     let found = false;
-    while (cur && cur !== root.parentElement) {
+    while (cur && (!root || cur !== root.parentElement)) {
       if (matchesSimple(cur, parts[i])) { found = true; cur = cur.parentElement; break; }
       cur = cur.parentElement;
     }

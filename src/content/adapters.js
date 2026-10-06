@@ -151,6 +151,73 @@
     }
   };
 
+  // next.pota.app (beta, 2026-10): one adapter for all three of its views.
+  //
+  // The rewrite labels every spot itself: the table row, list row and card column all
+  // carry data-spot-activator, and the park is the reference chip (a.ref-pill) in each.
+  // So nothing here depends on column order - which differs between the two table views
+  // (Frequency is third in one, Freq first in the other) - or on title text. Only where
+  // the frequency is shown and where our controls can go differ by view.
+  //
+  // Routing is path-based (/park/US-1234, no #), and the drawer carries a /park/new link,
+  // so everything is scoped to #main-content and references must look like references.
+  const SPOT = '[data-spot-activator]';
+  const PARK_REF = /^\/park\/([A-Z0-9]+-[A-Z0-9]+)$/i;
+
+  const nextAdapter = {
+    name: 'next',
+    findContainer: () => document.querySelector('#main-content'),
+    findRows: c => Array.from(c.querySelectorAll(SPOT)),
+    extract(el) {
+      const activator = clean(el.getAttribute('data-spot-activator')).toUpperCase();
+      // The chip first; any park link in the spot as a fallback, should the chip's class
+      // change. Both carry the same reference.
+      const links = [el.querySelector('a.ref-pill'), ...el.querySelectorAll('a[href^="/park/"]')];
+      const m = links.map(a => a && PARK_REF.exec(a.getAttribute('href') || '')).find(Boolean);
+      if (!activator || !m) return null;
+      return { activator, reference: m[1].toUpperCase() };
+    },
+
+    // Tables: the cell under the header that starts "Freq" - "Freq" in the list view,
+    // "Frequency" in the table view. Cards: the line reading like "3543 kHz (CW)".
+    frequencyCell(el) {
+      if (el.tagName === 'TR') {
+        const table = el.closest('table');
+        const heads = table ? Array.from(table.querySelectorAll('thead th')) : [];
+        const i = heads.findIndex(th => /^freq/i.test(clean(th.textContent)));
+        return i >= 0 ? Array.from(el.cells)[i] || null : null;
+      }
+      return Array.from(el.querySelectorAll('.v-list-item__content'))
+        .find(n => /\d[\d.]*\s*khz/i.test(n.textContent || '')) || null;
+    },
+
+    // Rows: a cell of our own at the end, as on the current site - the park name cell is
+    // width20 + ellipsis here too. Cards: a strip at the foot of the card.
+    mount(el) {
+      if (el.tagName === 'TR') {
+        let cell = el.querySelector('td.phh-cell');
+        if (!cell) {
+          cell = document.createElement('td');
+          cell.className = 'phh-cell';
+          el.appendChild(cell);
+        } else if (cell !== el.lastElementChild) {
+          el.appendChild(cell);       // moved back to the end; see tableAdapter.mount
+        }
+        return cell;
+      }
+      const card = el.querySelector('.spot-card') || el;
+      let strip = card.querySelector('.phh-card-cell');
+      if (!strip) {
+        strip = document.createElement('div');
+        strip.className = 'phh-card-cell';
+        card.appendChild(strip);
+      } else if (strip !== card.lastElementChild) {
+        card.appendChild(strip);
+      }
+      return strip;
+    }
+  };
+
   // Table first - it is the layout being built against (FR-1.4).
   function detect() {
     for (const a of [tableAdapter, cardAdapter]) {
@@ -162,5 +229,7 @@
     return null; // unrecognized markup -> caller does nothing visible (FR-1.5)
   }
 
-  self.PHH_ADAPTERS = { detect, tableAdapter, cardAdapter };
+  // nextAdapter is deliberately not in detect(): it belongs to a different site, whose
+  // script uses it directly.
+  self.PHH_ADAPTERS = { detect, tableAdapter, cardAdapter, nextAdapter };
 })();

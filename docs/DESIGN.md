@@ -478,7 +478,8 @@ indicators that depend on it rather than guessing.
 ## Structure
 
 ```
-manifest.json              MV3; storage, two host origins, and an optional origin
+manifest.json              MV3; storage, scripting, three host origins (pota.app,
+                           next.pota.app, api.pota.app), and an optional origin
                            requested at runtime for the connector / Node-RED address
 src/background.js          service worker; owns all network access and the token
 src/lib/bands.js           frequency -> band name
@@ -495,8 +496,10 @@ src/lib/antenna.js         building and reading the Node-RED antenna-switch call
 src/lib/scan.js            scan queue, cursor arithmetic, what is tunable
 src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
-src/content/adapters.js    the only module aware of page markup
-src/content/main.js        matching, annotation, mutation handling, the scan
+src/content/adapters.js    the only module aware of page markup (both sites)
+src/content/actions.js     what QSY and LOG do, shared by both sites' scripts
+src/content/main.js        pota.app: matching, annotation, mutation handling, the scan
+src/content/next.js        next.pota.app (beta): QSY and LOG only
 src/content/logpanel.js    the log-a-contact form
 src/content/floatpanel.js  draggable position-remembered panel, shared
 src/content/antennabar.js  the floating antenna-switch control

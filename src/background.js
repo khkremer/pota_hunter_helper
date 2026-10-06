@@ -131,7 +131,7 @@ async function readToken(supplied, source) {
   // Nothing supplied - the request came from somewhere with no access to the page,
   // such as the options page pressing Refresh. Ask an open pota.app tab instead.
   try {
-    const tabs = await chrome.tabs.query({ url: 'https://pota.app/*' });
+    const tabs = await chrome.tabs.query({ url: ['https://pota.app/*', 'https://next.pota.app/*'] });
     for (const tab of tabs) {
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'getToken' }).catch(() => null);
       if (res?.token) return { token: res.token, source: res.source || 'page' };
@@ -518,15 +518,23 @@ async function respot(msg, sender) {
 // API - it's reverse-engineered from pota.app's client bundle (see docs/SPOT_HUNTED.md) -
 // so it's wrapped in try/catch on the page side: if pota.app's internals change, this
 // silently stops working rather than throwing anywhere that matters.
+//
+// next.pota.app (beta) has the same action on its Pinia `spots` store instead of Vuex;
+// its own spot form calls spotsStore.addHunted() with the same payload. Whichever store
+// the page has is used.
 async function markHuntedOnPage(tabId, payload) {
   await chrome.scripting.executeScript({
     target: { tabId },
     world: 'MAIN',
     func: (e) => {
       try {
-        document.querySelector('#app')?.__vue__?.$store?.dispatch('addHunted', e);
+        const app = document.querySelector('#app');
+        const vuex = app?.__vue__?.$store;                                   // pota.app
+        if (vuex) { vuex.dispatch('addHunted', e); return; }
+        const pinia = app?.__vue_app__?.config?.globalProperties?.$pinia;    // next.pota.app
+        pinia?._s?.get('spots')?.addHunted?.(e);
       } catch (_) {
-        // pota.app's internal Vue/Vuex structure may have changed; nothing to do here.
+        // pota.app's internal Vue/Vuex/Pinia structure may have changed; nothing to do here.
       }
     },
     args: [payload]
