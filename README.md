@@ -34,8 +34,9 @@ and clears when you click the row again or log the contact.
 
 pota.app's rewrite, in beta at <https://next.pota.app>, already shows much of what this
 extension adds — never-hunted parks, the activator's comment, regions, hiding a spot once
-re-spotted. There the extension adds only `QSY` (or click the frequency) and `LOG`, in all
-three of its views (table, list and cards), using the same options and connector.
+re-spotted. There the extension adds only `QSY` (or click the frequency), `LOG` and the
+row highlight, in all three of its views (table, list and cards), using the same options
+and connector.
 
 ## Install
 

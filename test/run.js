@@ -937,6 +937,11 @@ check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
       view === 'cards' ? rows[0].querySelectorAll('.phh-card-cell').length : rows[0].children.length - before, 1);
     check(`${view}: mount is not the clipped park-name cell`, /ellipsis/.test(m1.getAttribute('class') || ''), false);
     check(`${view}: extraction unaffected by mounting`, A.extract(rows[0]), NEXT_SPOTS[0]);
+    // Cards highlight the card itself, not the padded layout column around it.
+    check(`${view}: highlight target`, A.highlightTarget(rows[0]).getAttribute('class').includes(
+      view === 'cards' ? 'spot-card' : ''), true);
+    check(`${view}: highlight target is the row for tables`,
+      A.highlightTarget(rows[0]) === rows[0], view !== 'cards');
   }
 
   section('adapter: next.pota.app spots without a park reference are skipped');

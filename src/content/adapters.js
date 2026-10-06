@@ -191,6 +191,10 @@
         .find(n => /\d[\d.]*\s*khz/i.test(n.textContent || '')) || null;
     },
 
+    // What carries the highlight: the row itself, or the card - not the card's layout
+    // column, which is padding around it and holds the data-spot-activator.
+    highlightTarget: el => (el.tagName === 'TR' ? el : el.querySelector('.spot-card') || el),
+
     // Rows: a cell of our own at the end, as on the current site - the park name cell is
     // width20 + ellipsis here too. Cards: a strip at the foot of the card.
     mount(el) {

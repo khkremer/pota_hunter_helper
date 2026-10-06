@@ -1,4 +1,4 @@
-// QSY and LOG on next.pota.app, the beta of pota.app's rewrite.
+// QSY, LOG and the row highlight on next.pota.app, the beta of pota.app's rewrite.
 //
 // Deliberately small. The beta already does much of what main.js adds to the current
 // site - the never-hunted highlight, the activator's comment, the region, hiding a spot
@@ -32,6 +32,11 @@
   let pending = false;
   let dead = false;
   const timers = [];
+
+  // The spot being worked, as on the current site (see main.js): set by clicking it or
+  // by a successful QSY, cleared by clicking it again or by logging it. Held as the
+  // activator|reference key so it follows the activation as the list re-sorts.
+  let selectedKey = null;
 
   const key = (activator, reference) => `${activator}|${reference}`;
   const keyOf = spot => ({ activator: String(spot.activator).toUpperCase(),
@@ -91,6 +96,36 @@
       n.removeAttribute('title');
     }
     for (const r of document.querySelectorAll('[data-spot-activator]')) delete r.__phhStamp;
+    for (const n of document.querySelectorAll('.phh-selected')) n.classList.remove('phh-selected');
+  }
+
+  // --- the highlight -------------------------------------------------------------
+
+  function markSelected(row, got) {
+    A.highlightTarget(row).classList.toggle('phh-selected',
+      !!selectedKey && !!got && key(got.activator, got.reference) === selectedKey);
+  }
+
+  function selectKey(k) {
+    selectedKey = k;
+    // Painted now rather than on the next frame, so the click feels immediate.
+    if (container) for (const r of A.findRows(container)) markSelected(r, A.extract(r));
+  }
+
+  // Clicks on anything interactive are left alone: links, buttons, the activator's
+  // statistics menu (role=button), the park chip, our own controls. So is a drag that
+  // selected text.
+  function onSpotClick(ev) {
+    if (dead || !container || ev.button !== 0 || !wanted()) return;
+    const t = ev.target;
+    if (!(t instanceof Element) || !container.contains(t)) return;
+    if (t.closest('a, button, input, select, textarea, label, [role="button"], .phh-cell, .phh-card-cell')) return;
+    if (String(getSelection?.() || '').trim()) return;
+    const row = t.closest('[data-spot-activator]');
+    const got = row && A.extract(row);
+    if (!got) return;
+    const k = key(got.activator, got.reference);
+    selectKey(selectedKey === k ? null : k);
   }
 
   function verifyRow(row, want) {
@@ -116,7 +151,10 @@
   async function qsyTo(row, spot, report) {
     const check = verifyRow(row, keyOf(spot));
     if (!check.ok) { report.flash({ cls: 'bad', glyph: '?', message: check.why }); return; }
-    await actions.tune(spot, report);
+    const r = await actions.tune(spot, report);
+    // Tuning to a spot means working it: always set, never toggled, and only once the
+    // radio has actually gone there.
+    if (r?.state === 'tuned') selectKey(key(keyOf(spot).activator, keyOf(spot).reference));
   }
 
   // Rebuilt wholesale when the spot changes, never patched: a stale control would sit
@@ -159,7 +197,14 @@
         ev.stopPropagation();
         const check = verifyRow(row, keyOf(spot));
         if (!check.ok) { actions.flashButton(b, 'bad', '?', check.why); return; }
-        actions.openLog(spot, b);
+        actions.openLog(spot, b, {
+          // Logged: this one is done. Only if it is still the highlighted spot - another
+          // may have been picked while the form was open.
+          onLogged(record) {
+            const k = keyOf(record);
+            if (selectedKey === key(k.activator, k.reference)) selectKey(null);
+          }
+        });
       });
       el.append(b);
     }
@@ -210,6 +255,8 @@
     try {
       for (const row of A.findRows(container)) {
         const got = A.extract(row);
+        // Before any skip: a re-used element that now shows another spot must lose it.
+        markSelected(row, got);
         if (!got) continue;
         const spot = index.get(key(got.activator, got.reference));
         if (!spot) continue;
@@ -288,6 +335,7 @@
   });
 
   observer = new MutationObserver(schedule);
+  document.addEventListener('click', onSpotClick);
 
   self.PHH_SETTINGS.load().then(applySettings);
   self.PHH_SETTINGS.onChange(applySettings);
@@ -297,5 +345,5 @@
   timers.push(setInterval(heartbeat, HEARTBEAT_MS));
   heartbeat();
 
-  console.log('[PHH] loaded on next.pota.app (beta): QSY and LOG only.');
+  console.log('[PHH] loaded on next.pota.app (beta): QSY, LOG and the row highlight.');
 })();
