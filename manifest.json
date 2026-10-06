@@ -48,6 +48,7 @@
         "src/content/floatpanel.js",
         "src/content/adapters.js",
         "src/content/logpanel.js",
+        "src/content/actions.js",
         "src/content/main.js",
         "src/content/antennabar.js"
       ],
