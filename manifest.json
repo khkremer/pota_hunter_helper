@@ -70,10 +70,12 @@
         "src/lib/qsy.js",
         "src/lib/connector.js",
         "src/lib/spot.js",
+        "src/lib/antenna.js",
         "src/content/adapters.js",
         "src/content/logpanel.js",
         "src/content/actions.js",
-        "src/content/next.js"
+        "src/content/next.js",
+        "src/content/antennabar.js"
       ],
       "css": [
         "src/content/styles.css"
