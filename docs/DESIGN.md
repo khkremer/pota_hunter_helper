@@ -104,6 +104,15 @@ this — its own API calls would fail otherwise — and writes the new one back 
 cookie, so re-reading picks it up. Renewal is lazy, at expiry rather than before it, so
 failed fetches are never cached and a retry a few minutes later succeeds.
 
+**next.pota.app (beta) does not keep the cookie current.** Measured: the cookie's
+`idToken` had expired 46 hours earlier while the page's Pinia store (`user.token`) held
+one valid for another 53 minutes. The beta renews its session every minute and keeps the
+fresh token in that store — it is what the beta sends as its own `Authorization` header —
+but the renewal never reaches the cookie. So when the cookie copy is dead and the request
+came from a tab, the worker reads the store's copy in the page's own world
+(`storeToken()` in `background.js`). On the current site there is no such store, and a
+live cookie token is used without asking.
+
 ## Caching, and what is never cached
 
 Personal award data is cached for twelve hours and **projected before storing**. The

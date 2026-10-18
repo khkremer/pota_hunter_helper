@@ -125,19 +125,67 @@ async function activatorName(call) {
 // The token therefore transits page context, which DR-1.4 preferred to avoid. The
 // cookie is not HttpOnly and any script on the page can already read it, so this
 // exposes nothing new. It is still never persisted here and never logged.
-async function readToken(supplied, source) {
+//
+// next.pota.app (beta) is the exception to "the cookie is current". Measured 2026-10-18:
+// the cookie's idToken had expired 46 hours earlier while the page's own Pinia store
+// (user.token) held one valid for another 53 minutes. The beta renews the session every
+// minute (refreshAuthToken -> userStore.updateAuthToken) and keeps the fresh idToken in
+// the store - which is what it sends as its own Authorization header - but that renewal
+// does not reach the cookie. So when the cookie's copy is dead, the tab the request came
+// from is asked for its store's copy (storeToken). The current site has no such store
+// and is never affected: a live cookie token is used without asking.
+//
+// tabId is the tab the request came from, when there is one.
+async function readToken(supplied, source, tabId) {
+  const live = t => t && !self.PHH_JWT.isExpired(t);
+  if (live(supplied)) return { token: supplied, source: source || 'page' };
+
+  if (tabId != null) {
+    const t = await storeToken(tabId);
+    if (live(t)) return { token: t, source: 'page store' };
+  }
+  // Dead, and nothing better on offer: returned anyway, so the caller reports it as
+  // expired rather than as signed out - which would send the operator to sign in.
   if (supplied) return { token: supplied, source: source || 'page' };
 
   // Nothing supplied - the request came from somewhere with no access to the page,
-  // such as the options page pressing Refresh. Ask an open pota.app tab instead.
+  // such as the options page pressing Refresh. Ask the open pota.app tabs instead, and
+  // prefer a live token from any of them over a dead one from the first.
+  let fallback = null;
   try {
     const tabs = await chrome.tabs.query({ url: ['https://pota.app/*', 'https://next.pota.app/*'] });
     for (const tab of tabs) {
       const res = await chrome.tabs.sendMessage(tab.id, { type: 'getToken' }).catch(() => null);
-      if (res?.token) return { token: res.token, source: res.source || 'page' };
+      if (live(res?.token)) return { token: res.token, source: res.source || 'page' };
+      const t = await storeToken(tab.id);
+      if (live(t)) return { token: t, source: 'page store' };
+      fallback ||= res?.token ? { token: res.token, source: res.source || 'page' } : null;
     }
   } catch { /* no tabs permission, or no tab is listening */ }
-  return { token: null, source: null };
+  return fallback || { token: null, source: null };
+}
+
+// The idToken next.pota.app keeps in its own Pinia store, read in the page's world (a
+// content script cannot see the page's objects). Not an API - reverse-engineered from
+// the beta's bundle - so any failure is just "no token here", and on the current site,
+// which has no Pinia, the answer is always null.
+async function storeToken(tabId) {
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId },
+      world: 'MAIN',
+      func: () => {
+        try {
+          const pinia = document.querySelector('#app')?.__vue_app__?.config?.globalProperties?.$pinia;
+          const t = pinia?._s?.get('user')?.token;
+          return typeof t === 'string' ? t : null;
+        } catch { return null; }
+      }
+    });
+    return typeof res?.result === 'string' ? res.result : null;
+  } catch {
+    return null;    // tab gone, no permission for it, or not a page we can script
+  }
 }
 
 // --- hunted data (authenticated) ---------------------------------------------
@@ -157,8 +205,8 @@ async function fetchAuthed(url, token) {
   return res.json();
 }
 
-async function refreshHunted(supplied, suppliedSource) {
-  const { token, source } = await readToken(supplied, suppliedSource);
+async function refreshHunted(supplied, suppliedSource, tabId) {
+  const { token, source } = await readToken(supplied, suppliedSource, tabId);
   if (!token) return { state: 'signed-out' };
   if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
   console.info(`[PHH] session token found in ${source}; ${self.PHH_JWT.secondsLeft(token)}s remaining`);
@@ -178,13 +226,13 @@ async function refreshHunted(supplied, suppliedSource) {
   };
 }
 
-async function getHunted({ force = false, token = null, source = null } = {}) {
+async function getHunted({ force = false, token = null, source = null, tabId = null } = {}) {
   if (!force) {
     const { [HUNTED_KEY]: cached } = await chrome.storage.local.get(HUNTED_KEY);
     if (cached?.state === 'ok' && Date.now() - cached.updated < HUNTED_TTL_MS) return cached;
   }
   if (!huntedInflight) {
-    huntedInflight = refreshHunted(token, source)
+    huntedInflight = refreshHunted(token, source, tabId)
       .then(async result => {
         huntedInflight = null;
         if (result.state === 'ok') await chrome.storage.local.set({ [HUNTED_KEY]: result });
@@ -429,7 +477,7 @@ async function respot(msg, sender) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableRespot) return { state: 'disabled' };
 
-  const { token } = await readToken(msg.token, msg.source);
+  const { token } = await readToken(msg.token, msg.source, sender?.tab?.id);
   if (!token) return { state: 'signed-out' };
   if (self.PHH_JWT.isExpired(token)) return { state: 'expired' };
 
@@ -546,8 +594,8 @@ async function markHuntedOnPage(tabId, payload) {
 // Reads the public feed, so the only thing the token is needed for is knowing whose
 // callsign to look for. Deliberately not getSpots(): a cached list can predate the spot
 // being confirmed, which would report a spot that did land as missing.
-async function confirmSpot(msg) {
-  const { token } = await readToken(msg.token, msg.source);
+async function confirmSpot(msg, sender) {
+  const { token } = await readToken(msg.token, msg.source, sender?.tab?.id);
   const spotter = token ? self.PHH_JWT.decodePayload(token)?.['pota:callsign'] : null;
 
   // Read past the HTTP cache - see fetchSpots. Without this the answer is a copy of the
@@ -642,7 +690,8 @@ async function testRespot() {
 const handlers = {
   spots: () => getSpots().then(spots => ({ ok: true, spots })),
   activatorName: msg => activatorName(msg.call).then(name => ({ ok: true, name })),
-  hunted: msg => getHunted({ force: !!msg.force, token: msg.token || null, source: msg.source || null })
+  hunted: (msg, sender) => getHunted({ force: !!msg.force, token: msg.token || null,
+                                      source: msg.source || null, tabId: sender?.tab?.id ?? null })
             .then(data => ({ ok: true, data })),
   logQso: msg => logQso(msg).then(result => ({ ok: true, result })),
   qsy: msg => qsy(msg).then(result => ({ ok: true, result })),
@@ -652,7 +701,7 @@ const handlers = {
   antennaSelect: msg => antennaSelect(msg).then(result => ({ ok: true, result })),
   pingAntenna: () => pingAntenna().then(result => ({ ok: true, result })),
   respot: (msg, sender) => respot(msg, sender).then(result => ({ ok: true, result })),
-  confirmSpot: msg => confirmSpot(msg).then(result => ({ ok: true, result })),
+  confirmSpot: (msg, sender) => confirmSpot(msg, sender).then(result => ({ ok: true, result })),
   // Developer self-test; the options page is the only thing that can send this.
   testRespot: () => testRespot().then(result => ({ ok: true, result }))
 };
