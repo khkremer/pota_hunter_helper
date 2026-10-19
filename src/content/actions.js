@@ -235,7 +235,10 @@
   // is the opt-in variant, so today's arrangement is the less usual one.
   //
   // next.pota.app keeps the same cookies, under the same names, on the parent pota.app
-  // domain, so this serves both sites unchanged (checked on the beta, 2026-10).
+  // domain, so this reads the beta's too (checked on the beta, 2026-10). But the beta
+  // renews its session only in its own store and lets the cookie copy go stale, so the
+  // worker falls back to the store's token when this one has expired (storeToken() in
+  // background.js).
   //
   // The token therefore transits page context, which DR-1.4 preferred to avoid. Since
   // the cookie is not HttpOnly and any script on the page can already read it, this
