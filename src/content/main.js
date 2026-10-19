@@ -39,15 +39,6 @@
   // available and failing when pressed.
   let connector = { state: 'unknown' };
 
-  // The scan: stepping the radio down the list. `queue` is a frozen array of
-  // { activator, reference } pairs in display order; `cursor` indexes it; each tick
-  // re-resolves the current pair against the live feed. It loops at the end, re-taking
-  // the snapshot so spots added since Start join and dead ones drop.
-  let scan = { on: false, paused: false, queue: [], cursor: -1, timer: null };
-  let scanPanel = null;   // the PHH_FLOATPANEL handle, or null when the feature is off
-  let scanUi = null;      // { start, pause, back, count, filter, msg } control refs
-  let scanMsgTimer = null;
-
   // The row the operator is working, picked by clicking it. The list re-sorts under the
   // operator while they hunt, so the highlight follows the activation, not the element:
   // stored as the stable activator|reference key and re-asserted on every pass, the same
@@ -103,10 +94,7 @@
     dead = true;
     for (const t of timers) clearInterval(t);
     timers.length = 0;
-    clearTimeout(scan.timer);
-    clearTimeout(scanMsgTimer);
-    scanPanel?.destroy();
-    scanPanel = scanUi = null;
+    scanner.destroy();
     observer?.disconnect();
     try {
       for (const n of document.querySelectorAll('.' + MARKER + ', td.phh-cell')) n.remove();
@@ -118,8 +106,6 @@
         n.classList.remove('phh-freq');
         n.removeAttribute('title');
       }
-      // Same reasoning for the scan marker: it is a class on the site's own row.
-      for (const n of document.querySelectorAll('.phh-scanning')) n.classList.remove('phh-scanning');
       for (const n of document.querySelectorAll('.phh-selected')) n.classList.remove('phh-selected');
       delete document.documentElement.dataset.phhStats;
     } catch { /* the page may be tearing down too */ }
@@ -189,28 +175,12 @@
     return a;
   }
 
-  // Whether tuning is on offer at all, and what to say when it is not.
-  //
-  // One definition, because two controls now ask the question - the QSY chip and the
-  // frequency cell. Offering one and not the other would read as a bug in whichever
-  // the operator reached for.
-  //
-  // Unavailable when the connector is down, and also when it is up but reports no radio:
-  // a connector configured for logging only is a normal arrangement, and offering a
-  // control that cannot work is worse than not offering it.
-  function qsyAvailability() {
-    if (!settings.enableQsy) return { ok: false, why: '' };
-    if (connector.state !== 'ok') return { ok: false, why: connectorReason() };
-    if (!(connector.capabilities || []).includes('qsy')) {
-      return { ok: false, why: 'Your connector has no radio configured.' };
-    }
-    return { ok: true, why: '' };
-  }
-
-  const tuneTitle = (spot, band) => band
-    ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
-    : `${spot.frequency} kHz is in no amateur band — probably mistyped. ` +
-      'Tuning there anyway is up to you.';
+  // QSY/LOG behaviour shared with the next.pota.app script - see actions.js.
+  const actions = self.PHH_ACTIONS.create({
+    ask: m => ask(m), settings: () => settings, connector: () => connector
+  });
+  const { qsyAvailability, tuneTitle, connectorReason, buttonReporter, cellReporter } = actions;
+  const localToken = self.PHH_ACTIONS.localToken;
 
   // Rebuilt wholesale on every identity change rather than appended to. Injected
   // nodes survive the site's in-place content patching, so a stale chip would
@@ -420,7 +390,7 @@
         // The scan marker is re-asserted every pass too: the current pair changes as the
         // scan steps, rows change identity underneath it, and annotate() is skipped by
         // the identity stamp - so nothing else would keep it on the right row.
-        markScanRow(row, got);
+        scanner.mark(row, got);
 
         // Identity stamp, not badge-presence, is the only safe skip condition (FR-1.8).
         // The settings generation is folded in so a preference change re-renders
@@ -522,82 +492,23 @@
     return { ok: true };
   }
 
-  // Once the form is open it is self-contained: callsign, park, frequency, mode, the
-  // reports the operator typed, the comment. That is the whole log entry, and it is what
-  // they were looking at when they decided to log it.
-  //
-  // So submitting consults neither the row nor the feed. An activation ending between
-  // opening the form and submitting it is not merely possible but ordinary - work the
-  // last station of an activation, they spot QRT, the spot leaves the list - and
-  // refusing there would make a contact that genuinely happened impossible to record.
-  //
-  // Re-reading the feed at submit would be wrong even when it succeeded: if the station
-  // moved while the form was open, it would silently log a frequency the operator never
-  // saw.
+  // What happens once the form is open is shared with the next.pota.app script (see
+  // actions.js). What stays here is the part about this page: confirming the row still
+  // shows the activation the button was drawn for, and letting go of the highlight.
   function openLogFor(row, spot, anchor) {
     const check = verifyRow(row, keyOf(spot));
     if (!check.ok) { console.warn('[PHH]', check.why); return; }
 
-    self.PHH_LOGPANEL.open(spot, settings, async input => {
-      // The operator may have corrected the spotted frequency or mode; theirs wins,
-      // since both are chosen by whoever posted the spot and are sometimes wrong
-      // (DR-5.5).
-      const record = {
-        ...spot,
-        frequency: input.frequency || spot.frequency,
-        mode: (input.mode || spot.mode || '').trim().toUpperCase()
-      };
-      const res = await ask({ type: 'logQso', spot: record, input });
-      if (!res?.ok) return { state: 'failed', text: 'The extension worker did not respond.' };
-
+    actions.openLog(spot, anchor, {
       // Logged (or already in the log): this one is done, so let go of the highlight.
       // Only if it is still the selected row - the operator may have picked another
       // while the form was open.
-      const st = res.result?.state;
-      if ((st === 'logged' || st === 'duplicate') &&
-          selectedKey === key(record.activator?.toUpperCase(), record.reference?.toUpperCase())) {
-        selectedKey = null;
-        schedule();
-      }
-
-      // Spotting is attempted after logging and reported separately. The two are
-      // independent: a spot that fails must not suggest the contact was not logged,
-      // and a contact that was already in the log is still worth spotting.
-      //
-      // Named spotResult, not spot: `spot` is this function's own parameter, and
-      // declaring it again here put the spread above into the temporal dead zone.
-      let spotResult = null;
-      if (input.respot) {
-        const { token, source } = localToken();
-        const spotReq = {
-          activator: record.activator, reference: record.reference,
-          frequency: record.frequency, mode: record.mode,
-          comments: input.spotComment
-        };
-        const sr = await ask({ type: 'respot', token, source, spot: spotReq });
-
-        // No answer does NOT mean no spot. The worker can be shut down with the POST
-        // already in flight, and the request may have been delivered even though the
-        // reply was lost. Reporting that as a failure - which this did - invites the
-        // operator to send a second spot on top of one that already went out.
-        //
-        // So an unresolved attempt is checked against the public feed rather than
-        // guessed at. The confirmation is a fresh worker call, which is what makes it
-        // work at all: the previous worker may be gone, and this starts a new one.
-        spotResult = sr?.ok ? sr.result : { state: 'unknown' };
-        if (spotResult.state === 'unknown') {
-          const cr = await ask({ type: 'confirmSpot', token, source, spot: spotReq });
-          spotResult = cr?.ok ? { ...spotResult, ...cr.result } : { state: 'unconfirmed' };
+      onLogged(record) {
+        if (selectedKey === key(record.activator?.toUpperCase(), record.reference?.toUpperCase())) {
+          selectedKey = null;
+          schedule();
         }
       }
-      return { ...res.result, spot: spotResult, where: PHH_CONNECTOR.base(settings) };
-    }, anchor);
-
-    // The operator's name is not in the feed; look it up so the title line can carry it
-    // for when the hunter replies. Out of band - the form is already open, and the name
-    // drops into the title if and when it arrives.
-    ask({ type: 'activatorName', call: spot.activator }).then(res => {
-      if (res?.ok && res.name) self.PHH_LOGPANEL.setActivatorName(spot.activator, res.name);
     });
   }
 
@@ -638,118 +549,23 @@
   // How the outcome is SHOWN differs between the two controls, so that part is passed
   // in; what it MEANS does not, so that part lives here once.
   async function qsyTo(row, spot, report) {
-    // A manual tune is an override: if the scan is running, stop it stepping on top of
-    // whatever the operator just chose.
-    if (scan.on && !scan.paused) { pauseScan(); scanFlash('Paused — you tuned manually.'); }
+    scanner.manualTune();
 
     const check = verifyRow(row, keyOf(spot));
     if (!check.ok) { report.flash({ cls: 'bad', glyph: '?', message: check.why }); return; }
 
-    report.busy(true);
-    const res = await ask({ type: 'qsy', spot });
-    report.busy(false);
-
-    const r = res?.ok ? res.result : null;
+    const r = await actions.tune(spot, report);
     // Tuning to a spot means working it, so it becomes the highlighted row - always set,
     // never toggled, so re-tuning a row already highlighted keeps it. Only once the radio
     // has actually gone there: a failed QSY leaves whatever the operator was working.
     if (r?.state === 'tuned') selectRow(key(spot.activator?.toUpperCase(), spot.reference?.toUpperCase()));
-    report.flash(r ? qsyOutcome(r)
-      : { cls: 'bad', glyph: '!', message: 'The extension worker did not respond.' });
-  }
-
-  // One message table. It was written out inline when only the chip could tune; a second
-  // caller is exactly how two copies of one rule start to drift.
-  function qsyOutcome(r) {
-    switch (r.state) {
-      case 'tuned':
-        return { cls: 'ok', glyph: '✓', message: `Tuned to ${r.hz} Hz ${r.mode}` };
-      case 'invalid':
-        return { cls: 'bad', glyph: '!', message: 'Not sent: ' + r.problems.join('; ') };
-      case 'disabled':
-        return { cls: 'bad', glyph: '!', message: 'Rig control is switched off in the options.' };
-      case 'too-old':
-        return { cls: 'bad', glyph: '!',
-                 message: 'Your connector is too old for this extension — update it.' };
-      case 'unreachable':
-        return { cls: 'bad', glyph: '!',
-                 message: `No answer from the connector at ${PHH_CONNECTOR.base(settings)}. Is it running?` };
-      case 'rejected':
-      default:
-        // rigctl's own message names the real fault - no such device, port busy,
-        // unsupported mode - so it is passed through rather than summarised.
-        return { cls: 'bad', glyph: '!', message: r.text || 'The radio did not accept it.' };
-    }
-  }
-
-  // The chip is ours and its label is disposable, so it carries the result itself.
-  function buttonReporter(button) {
-    let label = null;
-    return {
-      busy(on) {
-        if (!button.isConnected) return;
-        if (on) { label = button.textContent; button.textContent = '…'; }
-        else if (label !== null) { button.textContent = label; }
-        button.disabled = on;
-      },
-      flash: ({ cls, glyph, message }) => flashButton(button, cls, glyph, message)
-    };
-  }
-
-  // The frequency cell shows the SITE's data, so its text is left alone: the result is a
-  // brief background flash and a tooltip that outlives it. Blanking a number the operator
-  // is reading, to show them a tick, would be a poor trade.
-  function cellReporter(cell) {
-    return {
-      busy: on => cell.classList.toggle('phh-freq-busy', on),
-      flash({ cls, message }) {
-        if (cls === 'bad') console.warn('[PHH]', message);
-        if (!cell.isConnected) return;
-        cell.classList.add('phh-freq-' + cls);
-        cell.title = message;
-        setTimeout(() => {
-          if (cell.isConnected) cell.classList.remove('phh-freq-' + cls);
-        }, cls === 'ok' ? 900 : 2500);
-      }
-    };
-  }
-
-  // Result shown on the control itself, and left in its tooltip afterwards so a failure
-  // can still be read once the flash has passed.
-  function flashButton(button, cls, glyph, message) {
-    if (!button?.isConnected) { console.warn('[PHH]', message); return; }
-    const label = button.textContent;
-    button.classList.add('phh-flash-' + cls);
-    button.textContent = glyph;
-    button.title = message;
-    if (cls === 'bad') console.warn('[PHH]', message);
-    setTimeout(() => {
-      if (!button.isConnected) return;
-      button.classList.remove('phh-flash-' + cls);
-      button.textContent = label;
-    }, cls === 'ok' ? 900 : 2500);
   }
 
   // === Scan ================================================================
   //
-  // Steps the radio down the list, dwelling on each spot. The order and the arithmetic
-  // are in PHH_SCAN (pure, tested); everything here is the parts that need the DOM, the
-  // timer, or the radio.
-  //
-  // The queue is frozen at Start in on-screen row order, as { activator, reference }
-  // pairs - the stable key. Each step re-resolves its pair against the live feed, so a
-  // frequency corrected while the scan runs is the one tuned, and a pair that has left
-  // the feed (or a spot with no mode) is skipped rather than stalled on. At the end the
-  // cursor wraps and the queue is re-snapshotted, so it loops with whatever is on the
-  // list then.
+  // The control itself is shared with the beta (scanner.js); this supplies the page:
+  // the rendered rows in order, and which one shows a given pair.
 
-  const scanFilterState = () => ({
-    newParksOnly: !!settings.scanNewParksOnly,
-    huntedParks: hunted?.state === 'ok' ? hunted.parks : null
-  });
-
-  // Walk the rendered rows top to bottom; that, not the feed's order, is what "down the
-  // list" means to the operator.
   function scanPairsInOrder() {
     if (!bound) return [];
     const out = [];
@@ -760,20 +576,9 @@
     return out;
   }
 
-  function currentScanPair() {
-    return scan.on && scan.cursor >= 0 ? scan.queue[scan.cursor] : null;
-  }
-
-  function markScanRow(row, got) {
-    const cur = currentScanPair();
-    row.classList.toggle('phh-scanning',
-      !!cur && PHH_SCAN.keyOf(cur) === PHH_SCAN.keyOf(got));
-  }
-
-  function currentScanRow() {
-    const cur = currentScanPair();
-    if (!cur || !bound) return null;
-    const want = PHH_SCAN.keyOf(cur);
+  function scanRowFor(pair) {
+    if (!bound) return null;
+    const want = PHH_SCAN.keyOf(pair);
     for (const row of bound.adapter.findRows(bound.container)) {
       const got = bound.adapter.extract(row);
       if (got && PHH_SCAN.keyOf(got) === want) return row;
@@ -781,244 +586,11 @@
     return null;
   }
 
-  function revealCurrentScanRow() {
-    schedule();                              // let pass() paint the marker
-    const row = currentScanRow();
-    if (row) { try { row.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* jsdom etc. */ } }
-  }
-
-  // The panel has no room for a dialog, so a one-line message strip carries outcomes and
-  // reasons, cleared after a few seconds.
-  function scanFlash(text) {
-    if (!scanUi) { console.info('[PHH] scan:', text); return; }
-    scanUi.msg.textContent = text;
-    scanUi.msgIsReason = false;
-    clearTimeout(scanMsgTimer);
-    // Re-rendered afterwards so a standing reason, if there is one, comes back.
-    scanMsgTimer = setTimeout(() => {
-      if (scanUi) { scanUi.msg.textContent = ''; renderScanUi(); }
-    }, 4000);
-  }
-
-  function scanReason() {
-    if (!settings.enableQsy) return 'Switch on rig control (QSY) to use the scan.';
-    return qsyAvailability().why || 'Rig control is not available.';
-  }
-
-  function startScan() {
-    const can = qsyAvailability();
-    if (!can.ok) { scanFlash(scanReason()); return; }
-
-    const queue = PHH_SCAN.buildQueue(scanPairsInOrder(), scanFilterState());
-    if (!queue.length) {
-      scanFlash(settings.scanNewParksOnly ? 'No new-park spots to scan.' : 'No spots to scan.');
-      return;
-    }
-    clearTimeout(scan.timer);
-    scan = { on: true, paused: false, queue, cursor: -1, timer: null };
-    renderScanUi();
-    runScan();
-  }
-
-  function stopScan() {
-    clearTimeout(scan.timer);
-    scan = { on: false, paused: false, queue: [], cursor: -1, timer: null };
-    clearScanMarker();
-    renderScanUi();
-    schedule();                             // repaint the rows without the marker
-  }
-
-  function pauseScan() {
-    if (!scan.on || scan.paused) return;
-    scan.paused = true;
-    clearTimeout(scan.timer);
-    renderScanUi();
-  }
-
-  function resumeScan() {
-    if (!scan.on || !scan.paused) return;
-    scan.paused = false;
-    renderScanUi();
-    runScan();
-  }
-
-  // Back = pause, then step the cursor back one (wrapping) and tune that spot. The
-  // operator heard something and wants to sit on it; Resume carries on forward from here.
-  function stepBackScan() {
-    if (!scan.on) return;
-    scan.paused = true;
-    clearTimeout(scan.timer);
-    tuneStep(-1);
-    renderScanUi();
-  }
-
-  function clearScanMarker() {
-    for (const n of document.querySelectorAll('.phh-scanning')) n.classList.remove('phh-scanning');
-  }
-
-  function resnapshotQueue() {
-    const queue = PHH_SCAN.buildQueue(scanPairsInOrder(), scanFilterState());
-    // If the fresh queue is empty - everything worked, or the list momentarily gone -
-    // keep stepping the old one rather than ending the scan.
-    if (queue.length) { scan.queue = queue; scan.cursor = -1; }
-  }
-
-  // One tune. Moves the cursor in `dir` past anything that cannot be tuned, sets the
-  // marker, scrolls the row into view, sends the QSY, and reports the outcome. Does NOT
-  // schedule the next one - runScan() does that.
-  async function tuneStep(dir) {
-    if (!scan.on || dead) return;
-
-    const can = qsyAvailability();
-    if (!can.ok) { pauseScan(); scanFlash(scanReason()); return; }
-
-    const found = PHH_SCAN.seek(scan.queue, scan.cursor, lastSpots, dir);
-    if (found.cursor < 0) {
-      pauseScan();
-      scanFlash(settings.scanNewParksOnly
-        ? 'No new-park spots in the queue can be tuned right now.'
-        : 'Nothing in the queue can be tuned right now.');
-      return;
-    }
-    scan.cursor = found.cursor;
-    revealCurrentScanRow();
-    renderScanUi();
-
-    const res = await ask({ type: 'qsy', spot: found.spot });
-    if (!scan.on) return;                   // stopped while the tune was in flight
-    const r = res?.ok ? res.result : null;
-    if (r && (r.state === 'unreachable' || r.state === 'too-old')) pauseScan();
-    scanFlash(r ? scanOutcome(r, found.spot)
-      : 'The extension worker did not respond.');
-  }
-
-  async function runScan() {
-    if (!scan.on || scan.paused || dead) return;
-    const before = scan.cursor;
-    await tuneStep(+1);
-    if (!scan.on || scan.paused || dead) return;
-    // The cursor not advancing means seek() wrapped: a lap is done, so take a fresh
-    // snapshot for the next one.
-    if (scan.cursor <= before) resnapshotQueue();
-    scan.timer = setTimeout(runScan, PHH_SCAN.dwellMs(settings));
-  }
-
-  function scanOutcome(r, spot) {
-    const who = `${spot.activator} ${spot.frequency}`;
-    switch (r.state) {
-      case 'tuned':       return `${who} — tuned`;
-      case 'rejected':    return `${who} — radio refused${r.text ? ': ' + r.text : ''}`;
-      case 'unreachable': return 'Connector stopped answering — paused.';
-      case 'too-old':     return 'Connector is too old — paused.';
-      case 'invalid':     return `${who} — ${(r.problems || []).join('; ') || 'not sent'}`;
-      case 'disabled':    return 'Rig control is switched off.';
-      default:            return `${who} — ${r.text || r.state}`;
-    }
-  }
-
-  // --- the panel ----------------------------------------------------------
-
-  function scanButton(glyph, onClick) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'phh-scan-btn';
-    b.textContent = glyph;
-    b.addEventListener('click', ev => { ev.preventDefault(); ev.stopPropagation(); onClick(); });
-    return b;
-  }
-
-  function ensureScanPanel() {
-    if (scanPanel) return;
-    scanPanel = self.PHH_FLOATPANEL.create({
-      storageKey: 'phhScanPanelPos', handleText: 'SCAN', className: 'phh-scanpanel'
-    });
-
-    const start = scanButton('▶', () => (scan.on ? stopScan() : startScan()));
-    const pause = scanButton('⏸', () => (scan.paused ? resumeScan() : pauseScan()));
-    const back = scanButton('◀', stepBackScan);
-
-    const count = document.createElement('span');
-    count.className = 'phh-scan-count';
-
-    const filterLabel = document.createElement('label');
-    filterLabel.className = 'phh-scan-filter';
-    const filter = document.createElement('input');
-    filter.type = 'checkbox';
-    filter.addEventListener('change', () => {
-      self.PHH_SETTINGS.save({ scanNewParksOnly: filter.checked });
-      if (scan.on) scanFlash('New-parks filter takes effect on the next lap.');
-    });
-    filterLabel.append(filter, document.createTextNode(' new parks'));
-
-    const msg = document.createElement('span');
-    msg.className = 'phh-scan-msg';
-
-    scanPanel.body.append(start, pause, back, count, filterLabel, msg);
-    scanUi = { start, pause, back, count, filter, msg };
-    scanPanel.mount();
-    renderScanUi();
-  }
-
-  function renderScanUi() {
-    if (!scanUi) return;
-    const can = qsyAvailability();
-
-    scanUi.start.textContent = scan.on ? '■' : '▶';
-    scanUi.start.title = scan.on ? 'Stop the scan' : 'Start scanning down the list';
-    scanUi.start.disabled = !scan.on && !can.ok;
-
-    scanUi.pause.textContent = scan.paused ? '▶' : '⏸';
-    scanUi.pause.title = scan.paused ? 'Resume' : 'Pause';
-    scanUi.pause.disabled = !scan.on;
-
-    scanUi.back.title = 'Pause and step back one';
-    scanUi.back.disabled = !scan.on;
-
-    scanUi.filter.checked = !!settings.scanNewParksOnly;
-    scanUi.filter.disabled = settings.scanNewParksOnly ? false : hunted?.state !== 'ok';
-    scanUi.filter.parentElement.title = hunted?.state === 'ok'
-      ? 'Scan only parks not in your hunter log'
-      : 'Sign in to pota.app to filter by new parks';
-
-    scanUi.count.textContent = scan.on
-      ? `${scan.queue.length ? scan.cursor + 1 : 0} / ${scan.queue.length}`
-      : (can.ok ? 'ready' : '');
-
-    scanPanel.el.classList.toggle('phh-scan-unavail', !scan.on && !can.ok);
-    // The standing "why not" line is owned here and kept current: replaced when the
-    // reason changes, and cleared once the scan can run. It used to be written once and
-    // never cleared, so the "Checking…" shown before the first connector answer stuck
-    // around with QSY working fine. A transient scanFlash message is never overwritten.
-    if (scanUi.msgIsReason || !scanUi.msg.textContent) {
-      const reason = !scan.on && !can.ok ? scanReason() : '';
-      scanUi.msg.textContent = reason;
-      scanUi.msgIsReason = !!reason;
-    }
-  }
-
-  function applyScanSettings() {
-    if (dead) return;
-    if (settings.enableScan) {
-      ensureScanPanel();
-      renderScanUi();
-    } else {
-      if (scan.on) stopScan();
-      scanPanel?.destroy();
-      scanPanel = scanUi = null;
-    }
-  }
-
-  // Each of these needs something different, so they are not collapsed into
-  // "unavailable".
-  function connectorReason() {
-    switch (connector.state) {
-      case 'unreachable': return 'Your connector is not running.';
-      case 'too-old': return 'Your connector is too old for this extension — update it.';
-      case 'off': return 'Switched off in the extension options.';
-      case 'unknown': return 'Checking whether your connector is running…';
-      default: return `Your connector answered with an error: ${connector.text || 'unknown'}`;
-    }
-  }
+  const scanner = self.PHH_SCANNER.create({
+    ask, settings: () => settings, hunted: () => hunted, spots: () => lastSpots,
+    qsyAvailability, pairsInOrder: scanPairsInOrder, findRow: scanRowFor,
+    schedule: () => schedule(), isDead: () => dead
+  });
 
   function schedule() {
     if (pending) return;
@@ -1033,71 +605,6 @@
 
   // Personal data is fetched separately and never blocks rendering: spots appear as
   // soon as the feed arrives, and the needed indicators fill in behind them (DR-2.2).
-  // Finding the session token.
-  //
-  // It is a COOKIE - the site keeps only "cookie:accepted" in localStorage - but
-  // chrome.cookies.getAll() cannot see it. Verified: chrome.permissions.getAll()
-  // confirmed the "cookies" permission and both host origins were granted, and
-  // getAll({}) still returned an empty array, while document.cookie in the same page
-  // listed the Cognito keys and POTA_SETTINGS. Partitioned cookies are the likely
-  // cause; that API skips them unless a partitionKey is supplied.
-  //
-  // So it is read here, from the page, where it is plainly visible. localStorage is
-  // still checked first because the site could move it there - the key shape is
-  // amazon-cognito-identity-js's localStorage convention, and a cookie-backed store
-  // is the opt-in variant, so today's arrangement is the less usual one.
-  //
-  // The token therefore transits page context, which DR-1.4 preferred to avoid. Since
-  // the cookie is not HttpOnly and any script on the page can already read it, this
-  // exposes nothing that was not exposed already.
-  const ID_TOKEN_KEY = /^CognitoIdentityServiceProvider\.[^.]+\.[^.]+\.idToken$/;
-
-  let reportedMissing = false;
-
-  function fromLocalStorage() {
-    try {
-      for (const k of Object.keys(localStorage)) {
-        if (ID_TOKEN_KEY.test(k)) return localStorage.getItem(k) || null;
-      }
-    } catch { /* storage can be blocked outright */ }
-    return null;
-  }
-
-  function fromCookies() {
-    try {
-      for (const part of document.cookie.split(';')) {
-        const eq = part.indexOf('=');
-        if (eq < 0) continue;
-        if (!ID_TOKEN_KEY.test(part.slice(0, eq).trim())) continue;
-        const raw = part.slice(eq + 1).trim();
-        // Cookie values are usually percent-encoded; a JWT survives either way, so
-        // fall back to the raw value rather than losing the token to a decode error.
-        try { return decodeURIComponent(raw) || null; } catch { return raw || null; }
-      }
-    } catch { /* document.cookie can throw in restricted contexts */ }
-    return null;
-  }
-
-  // Returns { token, source } so the worker can report where it actually came from
-  // rather than assuming.
-  function localToken() {
-    const ls = fromLocalStorage();
-    if (ls) return { token: ls, source: 'localStorage' };
-    const ck = fromCookies();
-    if (ck) return { token: ck, source: 'cookie' };
-    if (reportedMissing) return { token: null, source: null };
-    reportedMissing = true;
-    // Names only, never values.
-    const names = [];
-    try { names.push(...Object.keys(localStorage).map(k => 'ls:' + k)); } catch {}
-    try {
-      names.push(...document.cookie.split(';')
-        .map(p => p.split('=')[0].trim()).filter(Boolean).map(n => 'cookie:' + n));
-    } catch {}
-    console.info(`[PHH] no session token found. Visible names: ${JSON.stringify(names)}`);
-    return { token: null, source: null };
-  }
-
   function requestConnector() {
     ask({ type: 'connector' }).then(res => {
       if (!res?.ok) return;
@@ -1107,13 +614,7 @@
       // Only redraw when something actually changed - this runs every half minute.
       if (before !== after) {
         settingsGen++;
-        // Rig control may have just gone away under a running scan; stop it stepping
-        // into a connector that is no longer there.
-        if (scan.on && !scan.paused && !qsyAvailability().ok) {
-          pauseScan();
-          scanFlash(scanReason());
-        }
-        renderScanUi();
+        scanner.connectorChanged();
         schedule();
       }
     });
@@ -1140,7 +641,7 @@
         if (why) console.info(`[PHH] ${why}`);
       }
       settingsGen++;
-      renderScanUi();                       // the new-parks filter depends on this data
+      scanner.render();                     // the new-parks filter depends on this data
       schedule();
     });
   }
@@ -1181,8 +682,8 @@
   });
 
   // Preferences take effect on any open spot list without a reload (FR-9.1).
-  self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; applyScanSettings(); schedule(); });
-  self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; applyScanSettings(); schedule(); });
+  self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; scanner.apply(); schedule(); });
+  self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; scanner.apply(); schedule(); });
 
   requestConnector();
   // Half a minute: a connector can be stopped or restarted at any time, and the check

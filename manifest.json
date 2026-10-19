@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "POTA Hunter Helper",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "Annotates the POTA.app spot list with information hunters need at a glance.",
   "icons": {
     "16": "icons/icon-16.png",
@@ -15,6 +15,7 @@
   ],
   "host_permissions": [
     "https://pota.app/*",
+    "https://next.pota.app/*",
     "https://api.pota.app/*"
   ],
   "optional_host_permissions": [
@@ -48,7 +49,37 @@
         "src/content/floatpanel.js",
         "src/content/adapters.js",
         "src/content/logpanel.js",
+        "src/content/actions.js",
+        "src/content/scanner.js",
         "src/content/main.js",
+        "src/content/antennabar.js"
+      ],
+      "css": [
+        "src/content/styles.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://next.pota.app/*"
+      ],
+      "js": [
+        "src/lib/settings.js",
+        "src/lib/bands.js",
+        "src/lib/parks.js",
+        "src/lib/hunted.js",
+        "src/lib/logqso.js",
+        "src/lib/qsy.js",
+        "src/lib/connector.js",
+        "src/lib/spot.js",
+        "src/lib/antenna.js",
+        "src/lib/scan.js",
+        "src/content/floatpanel.js",
+        "src/content/adapters.js",
+        "src/content/logpanel.js",
+        "src/content/actions.js",
+        "src/content/scanner.js",
+        "src/content/next.js",
         "src/content/antennabar.js"
       ],
       "css": [

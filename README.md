@@ -30,6 +30,17 @@ Click a spot's row to highlight it while you work it — tuning to it with `QSY`
 frequency) highlights it too. The highlight follows the activation as the list re-sorts,
 and clears when you click the row again or log the contact.
 
+## next.pota.app (beta)
+
+pota.app's rewrite, in beta at <https://next.pota.app>, already shows much of what this
+extension adds — never-hunted parks, the activator's comment, regions, hiding a spot once
+re-spotted. There the extension adds only `QSY` (or click the frequency), `LOG`, the
+row highlight, the scan and the antenna switch, in all three of its views (table, list
+and cards), using the same options, connector and Node-RED address. The scan steps down
+the spots in whichever view is showing; to scan only parks you still need, use the
+site's own **Filter & Sort → Need/ATNO → Hunt Needed** (the panel's "new parks" box is
+pota.app only).
+
 ## Install
 
 1. `chrome://extensions` → enable **Developer mode**

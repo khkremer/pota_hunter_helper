@@ -104,6 +104,15 @@ this — its own API calls would fail otherwise — and writes the new one back 
 cookie, so re-reading picks it up. Renewal is lazy, at expiry rather than before it, so
 failed fetches are never cached and a retry a few minutes later succeeds.
 
+**next.pota.app (beta) does not keep the cookie current.** Measured: the cookie's
+`idToken` had expired 46 hours earlier while the page's Pinia store (`user.token`) held
+one valid for another 53 minutes. The beta renews its session every minute and keeps the
+fresh token in that store — it is what the beta sends as its own `Authorization` header —
+but the renewal never reaches the cookie. So when the cookie copy is dead and the request
+came from a tab, the worker reads the store's copy in the page's own world
+(`storeToken()` in `background.js`). On the current site there is no such store, and a
+live cookie token is used without asking.
+
 ## Caching, and what is never cached
 
 Personal award data is cached for twelve hours and **projected before storing**. The
@@ -307,8 +316,11 @@ connector, no radio, no scan — and reuses the QSY path exactly.
 
 **The order and the arithmetic are pure; the DOM, the timer and the radio are not.**
 `src/lib/scan.js` builds the queue, wraps the cursor, resolves a pair to a live record,
-and decides what is tunable — all tested outside a browser. `main.js` owns the parts that
-cannot be: which row to mark, when to scroll, when to fire the next tune.
+and decides what is tunable — all tested outside a browser. `src/content/scanner.js`
+owns the parts that cannot be: the panel, the timer, when to fire the next tune. It is
+shared by both sites; each site's script tells it only the rendered rows in order, which
+row shows a pair, and which element carries the marker (the row on pota.app, the
+`.spot-card` or row on the beta).
 
 **The queue is frozen at Start, in on-screen row order, as `{activator, reference}`
 pairs.** Row order — not the feed's — is what "down the list" means to the operator, so
@@ -343,6 +355,15 @@ from there. Dwell time is a setting, clamped 2–60 s. The new-parks filter (onl
 references absent from the hunter log) is a toggle on the panel, since it is flipped
 mid-session, and it takes effect on the next lap rather than reshuffling the queue
 underfoot.
+
+On next.pota.app the panel has no such toggle. The beta filters its own list (Filter &
+Sort → Need/ATNO → Hunt Needed, by the same rule: signed in, park not in the hunter log),
+and the scan walks the list as shown, so a second filter in the panel could only disagree
+with the screen. The site's filter is also current the moment a park is logged, where
+the worker's copy of the hunter log is refreshed every five minutes. The shared
+`scanNewParksOnly` setting is ignored there, not merely hidden, so turning it on for
+pota.app cannot narrow the beta's scan invisibly. The beta tab still fetches the hunter
+log, which keeps the worker's copy current for the options page.
 
 The panel is a second floating control, built on the shared `src/content/floatpanel.js`
 (drag by a handle, position remembered in its own storage key, clamped on resize) — the
@@ -478,7 +499,8 @@ indicators that depend on it rather than guessing.
 ## Structure
 
 ```
-manifest.json              MV3; storage, two host origins, and an optional origin
+manifest.json              MV3; storage, scripting, three host origins (pota.app,
+                           next.pota.app, api.pota.app), and an optional origin
                            requested at runtime for the connector / Node-RED address
 src/background.js          service worker; owns all network access and the token
 src/lib/bands.js           frequency -> band name
@@ -495,8 +517,11 @@ src/lib/antenna.js         building and reading the Node-RED antenna-switch call
 src/lib/scan.js            scan queue, cursor arithmetic, what is tunable
 src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
-src/content/adapters.js    the only module aware of page markup
-src/content/main.js        matching, annotation, mutation handling, the scan
+src/content/adapters.js    the only module aware of page markup (both sites)
+src/content/actions.js     what QSY and LOG do, shared by both sites' scripts
+src/content/scanner.js     the scan control, shared by both sites' scripts
+src/content/main.js        pota.app: matching, annotation, mutation handling
+src/content/next.js        next.pota.app (beta): QSY, LOG, highlight, scan
 src/content/logpanel.js    the log-a-contact form
 src/content/floatpanel.js  draggable position-remembered panel, shared
 src/content/antennabar.js  the floating antenna-switch control

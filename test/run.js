@@ -901,10 +901,182 @@ install('<div><p>no spot list here</p></div>');
 load('../src/content/adapters.js');
 check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
 
+// next.pota.app (beta) - one adapter across its three views, against markup captured
+// from the live beta. Every view carries data-spot-activator; the column order differs
+// between the two table views, so anything positional would pass one and fail the other.
+{
+  const NEXT_SPOTS = [
+    { activator: 'DF9HC', reference: 'DE-0604' },
+    { activator: 'K4SWL/P', reference: 'US-4567' }
+  ];
+  for (const [file, view, freqText] of [
+    ['next-list.html', 'list', '3543'],
+    ['next-table.html', 'table', '3543'],
+    ['next-cards.html', 'cards', '3543 kHz (CW)']
+  ]) {
+    section(`adapter: next.pota.app ${view} view (captured markup)`);
+    install(fixture(file));
+    load('../src/content/adapters.js');
+    const A = self.PHH_ADAPTERS.nextAdapter;
+    const c = A.findContainer();
+    check(`${view}: container is #main-content`, c ? c.getAttribute('id') : null, 'main-content');
+    if (!c) continue;
+    const rows = A.findRows(c);
+    // The drawer's /park/new link is outside #main-content and must never become a row.
+    check(`${view}: one row per spot, drawer ignored`, rows.length, 2);
+    check(`${view}: activator + reference`, rows.map(r => A.extract(r)), NEXT_SPOTS);
+
+    const freq = A.frequencyCell(rows[0]);
+    check(`${view}: frequency located`, freq ? freq.textContent.trim() : null, freqText);
+
+    const before = rows[0].children.length;
+    const m1 = A.mount(rows[0]);
+    A.mount(rows[0]); A.mount(rows[0]);
+    check(`${view}: mount is idempotent`, A.mount(rows[0]) === m1, true);
+    check(`${view}: mount adds exactly one node`,
+      view === 'cards' ? rows[0].querySelectorAll('.phh-card-cell').length : rows[0].children.length - before, 1);
+    check(`${view}: mount is not the clipped park-name cell`, /ellipsis/.test(m1.getAttribute('class') || ''), false);
+    check(`${view}: extraction unaffected by mounting`, A.extract(rows[0]), NEXT_SPOTS[0]);
+    // Cards highlight the card itself, not the padded layout column around it.
+    check(`${view}: highlight target`, A.highlightTarget(rows[0]).getAttribute('class').includes(
+      view === 'cards' ? 'spot-card' : ''), true);
+    check(`${view}: highlight target is the row for tables`,
+      A.highlightTarget(rows[0]) === rows[0], view !== 'cards');
+  }
+
+  section('adapter: next.pota.app spots without a park reference are skipped');
+  install('<main id="main-content"><table><tbody>' +
+    '<tr data-spot-activator="W1AW"><td><a href="/park/new">New</a></td></tr>' +
+    '<tr data-spot-activator=""><td><a class="ref-pill" href="/park/US-0001">US-0001</a></td></tr>' +
+    '</tbody></table></main>');
+  load('../src/content/adapters.js');
+  const A = self.PHH_ADAPTERS.nextAdapter;
+  check('no reference, no activator: nothing extracted',
+    A.findRows(A.findContainer()).map(r => A.extract(r)), [null, null]);
+}
+
 // ----------------------------------------------------------------
 // ---------------------------------------------------------------- proxy wiring
 // Async, so it runs from a function rather than inline - the runner is CommonJS
 // and has no top-level await.
+// ---------------------------------------------------------------- scanner
+// The shared scan control, driven through its own panel buttons against stand-in
+// elements: the DOM shim has no events or classList, and the control needs only these.
+async function scannerSections() {
+  const fakeEl = () => {
+    const cls = new Set(), handlers = {};
+    const el = {
+      textContent: '', title: '', disabled: false, checked: false, type: '', children: [],
+      parentElement: null,
+      set className(v) { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach(c => cls.add(c)); },
+      classList: {
+        toggle: (c, on) => { (on ?? !cls.has(c)) ? cls.add(c) : cls.delete(c); },
+        add: c => cls.add(c), remove: c => cls.delete(c), contains: c => cls.has(c)
+      },
+      addEventListener: (t, f) => { handlers[t] = f; },
+      append: (...kids) => { for (const k of kids) { if (k && typeof k === 'object') k.parentElement = el; el.children.push(k); } },
+      fire: t => handlers[t]?.({ preventDefault() {}, stopPropagation() {} }),
+      scrollIntoView() {}
+    };
+    return el;
+  };
+  const savedDoc = globalThis.document;
+  const marked = [];
+  globalThis.document = {
+    createElement: fakeEl, createTextNode: t => t,
+    querySelectorAll: () => marked.filter(e => e.classList.contains('phh-scanning'))
+  };
+  let panel = null;
+  self.PHH_FLOATPANEL = { create: () => (panel = { el: fakeEl(), body: fakeEl(), mount() {}, destroy() {} }) };
+  self.PHH_SETTINGS = { save() {} };
+  load('../src/content/scanner.js');
+
+  const spots = [
+    { activator: 'DF9HC', reference: 'DE-0604', frequency: '14062', mode: 'CW' },
+    { activator: 'NOMODE', reference: 'US-0001', frequency: '7030', mode: '' },
+    { activator: 'K4SWL/P', reference: 'US-4567', frequency: '7032', mode: 'CW' }
+  ];
+  const pairs = spots.map(s => ({ activator: s.activator, reference: s.reference }));
+  const sent = [];
+  const settings = { enableScan: true, enableQsy: true, scanDwellSec: '60' };
+  let qsyOk = true;
+  const sc = self.PHH_SCANNER.create({
+    ask: async m => { sent.push(m); return { ok: true, result: { state: 'tuned', hz: 1, mode: 'CW' } }; },
+    settings: () => settings, hunted: () => null, spots: () => spots,
+    qsyAvailability: () => (qsyOk ? { ok: true, why: '' } : { ok: false, why: 'Your connector is not running.' }),
+    pairsInOrder: () => pairs, findRow: () => null, schedule() {}, isDead: () => false
+  });
+
+  section('scanner: the panel and its controls');
+  sc.apply();
+  const [start, pause, back, count, filterLabel, msg] = panel.body.children;
+  check('panel shown when the scan is switched on', !!panel, true);
+  check('ready before starting', count.textContent, 'ready');
+  check('new-parks filter disabled while signed out', filterLabel.children[0].disabled, true);
+
+  section('scanner: start tunes the first spot and marks its row');
+  start.fire('click');
+  await new Promise(r => setTimeout(r, 0));
+  check('first QSY is the top spot', sent.map(m => m.spot.activator), ['DF9HC']);
+  check('counter shows position', count.textContent, '1 / 3');
+  check('start became stop', start.textContent, '■');
+  const rowA = fakeEl(), rowB = fakeEl();
+  marked.push(rowA, rowB);
+  sc.mark(rowA, { activator: 'DF9HC', reference: 'DE-0604' });
+  sc.mark(rowB, { activator: 'K4SWL/P', reference: 'US-4567' });
+  check('current row marked', rowA.classList.contains('phh-scanning'), true);
+  check('other row not marked', rowB.classList.contains('phh-scanning'), false);
+
+  section('scanner: a manual tune pauses it; back steps and wraps');
+  sc.manualTune();
+  check('paused', pause.textContent, '▶');
+  check('says why', msg.textContent, 'Paused — you tuned manually.');
+  back.fire('click');
+  await new Promise(r => setTimeout(r, 0));
+  check('back from the first wraps to the last, skipping the spot with no mode',
+        sent.map(m => m.spot.activator), ['DF9HC', 'K4SWL/P']);
+
+  section('scanner: the connector going away pauses a running scan');
+  pause.fire('click');                        // resume: tunes the next one (wraps to DF9HC)
+  await new Promise(r => setTimeout(r, 0));
+  check('resume tuned forward', sent.at(-1).spot.activator, 'DF9HC');
+  qsyOk = false;
+  sc.connectorChanged();
+  check('paused on connector loss', pause.textContent, '▶');
+  check('reason shown', msg.textContent, 'Your connector is not running.');
+
+  section('scanner: stop and destroy clear the marker');
+  start.fire('click');
+  check('stopped', start.textContent, '▶');
+  check('marker cleared', rowA.classList.contains('phh-scanning'), false);
+  sc.destroy();
+
+  section('scanner: a site with its own hunted filter gets no checkbox');
+  {
+    const sent2 = [];
+    const s2 = { enableScan: true, enableQsy: true, scanDwellSec: '60', scanNewParksOnly: true };
+    const sc2 = self.PHH_SCANNER.create({
+      ask: async m => { sent2.push(m); return { ok: true, result: { state: 'tuned' } }; },
+      settings: () => s2, hunted: () => ({ state: 'ok', parks: new Set(['DE-0604']) }),
+      spots: () => spots, qsyAvailability: () => ({ ok: true, why: '' }),
+      pairsInOrder: () => pairs, findRow: () => null, schedule() {}, isDead: () => false,
+      newParksFilter: false, startHint: 'Use the site filter.'
+    });
+    sc2.apply();
+    const kids = panel.body.children;
+    check('no checkbox in the panel', kids.some(k => (k.children || []).some(c => c.type === 'checkbox')), false);
+    check('five controls: three buttons, counter, message', kids.length, 5);
+    check('start button points at the site filter', kids[0].title,
+          'Start scanning down the list. Use the site filter.');
+    kids[0].fire('click');
+    await new Promise(r => setTimeout(r, 0));
+    check('the shared new-parks setting is ignored: a hunted park is still scanned',
+          sent2.map(m => m.spot.activator), ['DF9HC']);
+    sc2.destroy();
+  }
+  globalThis.document = savedDoc;
+}
+
 async function proxySections() {
   load('../src/lib/proxy.js');
   load('../src/lib/connector.js');
@@ -988,7 +1160,7 @@ function parseSections() {
 
 parseSections();
 
-proxySections().then(() => {
+scannerSections().then(proxySections).then(() => {
   console.log(`\n${failed ? 'FAILED' : 'PASSED'} — ${passed} passed, ${failed} failed\n`);
   process.exit(failed ? 1 : 0);
 });
