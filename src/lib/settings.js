@@ -60,9 +60,9 @@
     // itself enforces one-antenna-at-a-time; the control only ever asks for a position.
     enableAntenna: false,
     antennaUrl: 'http://nodered.local:1880',
-    // Three names, comma-separated, for positions 1-3; "All Off" is fixed. Defaults are
-    // the labels from the flow's own dashboard.
-    antennaLabels: 'KX3, HL2, AUX',
+    // Three names, comma-separated, for positions 1-3; "All Off" is fixed. The defaults
+    // are generic: what is on each port is particular to each station.
+    antennaLabels: 'Ant 1, Ant 2, Ant 3',
     // Seconds between status polls. Someone may throw the switch elsewhere, so the
     // control cannot assume its last write still holds.
     antennaPollSec: '60',
