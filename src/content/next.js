@@ -3,9 +3,9 @@
 // Deliberately small. The beta already does much of what main.js adds to the current
 // site - the never-hunted highlight, the activator's comment, the region, hiding a spot
 // once re-spotted - so this brings over only what it lacks and the operator misses most:
-// tuning the radio and logging the contact through the local connector. What those
-// controls DO is shared with the current site (actions.js); this file is only about
-// finding the beta's spots and putting the controls on them.
+// tuning the radio, logging the contact through the local connector, and the scan. What
+// those controls DO is shared with the current site (actions.js, scanner.js); this file
+// is only about finding the beta's spots and putting the controls on them.
 //
 // The same rules as main.js apply, for the same reason - the site renders spots from a
 // live list and re-uses elements as it re-sorts:
@@ -38,11 +38,15 @@
   // activator|reference key so it follows the activation as the list re-sorts.
   let selectedKey = null;
 
+  // The hunter log, for the scan's "new parks" filter and nothing else - the beta marks
+  // never-hunted parks itself. Null until it arrives; the filter stays off meanwhile.
+  let hunted = null;             // { state, parks:Set }
+
   const key = (activator, reference) => `${activator}|${reference}`;
   const keyOf = spot => ({ activator: String(spot.activator).toUpperCase(),
                            reference: String(spot.reference).toUpperCase() });
 
-  const wanted = () => settings.enableQsy || settings.enableLogging;
+  const wanted = () => settings.enableQsy || settings.enableLogging || settings.enableScan;
 
   // --- reaching the worker (same contract as main.js) ------------------------
 
@@ -58,6 +62,7 @@
     for (const t of timers) clearInterval(t);
     timers.length = 0;
     observer?.disconnect();
+    scanner.destroy();
     try { clearAll(); } catch { /* the page may be tearing down too */ }
     console.info(`[PHH] stopped: ${why}. Reload the page to resume.`);
   }
@@ -87,6 +92,32 @@
     ask, settings: () => settings, connector: () => connector
   });
 
+  // The scan walks the spots as rendered, top to bottom, whichever view is showing.
+  function scanPairsInOrder() {
+    if (!container) return [];
+    const out = [];
+    for (const row of A.findRows(container)) {
+      const got = A.extract(row);
+      if (got) out.push({ activator: got.activator, reference: got.reference });
+    }
+    return out;
+  }
+
+  function scanRowFor(pair) {
+    if (!container) return null;
+    const want = PHH_SCAN.keyOf(pair);
+    return A.findRows(container).find(r => {
+      const got = A.extract(r);
+      return got && PHH_SCAN.keyOf(got) === want;
+    }) || null;
+  }
+
+  const scanner = self.PHH_SCANNER.create({
+    ask, settings: () => settings, hunted: () => hunted, spots: () => lastSpots,
+    qsyAvailability: actions.qsyAvailability, pairsInOrder: scanPairsInOrder,
+    findRow: scanRowFor, schedule: () => schedule(), isDead: () => dead
+  });
+
   // --- the controls ------------------------------------------------------------
 
   function clearAll() {
@@ -97,6 +128,7 @@
     }
     for (const r of document.querySelectorAll('[data-spot-activator]')) delete r.__phhStamp;
     for (const n of document.querySelectorAll('.phh-selected')) n.classList.remove('phh-selected');
+    for (const n of document.querySelectorAll('.phh-scanning')) n.classList.remove('phh-scanning');
   }
 
   // --- the highlight -------------------------------------------------------------
@@ -149,6 +181,7 @@
   }
 
   async function qsyTo(row, spot, report) {
+    scanner.manualTune();
     const check = verifyRow(row, keyOf(spot));
     if (!check.ok) { report.flash({ cls: 'bad', glyph: '?', message: check.why }); return; }
     const r = await actions.tune(spot, report);
@@ -257,6 +290,7 @@
         const got = A.extract(row);
         // Before any skip: a re-used element that now shows another spot must lose it.
         markSelected(row, got);
+        scanner.mark(A.highlightTarget(row), got);
         if (!got) continue;
         const spot = index.get(key(got.activator, got.reference));
         if (!spot) continue;
@@ -295,7 +329,21 @@
       const before = connector.state + (connector.capabilities || []).join();
       connector = res.status;
       const after = connector.state + (connector.capabilities || []).join();
-      if (before !== after) { settingsGen++; schedule(); }
+      if (before !== after) { settingsGen++; scanner.connectorChanged(); schedule(); }
+    });
+  }
+
+  // As on the current site. The worker reads the beta's own token when this one - the
+  // cookie copy, which the beta lets go stale - has expired.
+  function requestHunted() {
+    if (!settings.enableScan) return;
+    const { token, source } = self.PHH_ACTIONS.localToken();
+    ask({ type: 'hunted', token, source }).then(res => {
+      if (!res?.ok) return;
+      const d = res.data;
+      hunted = d.state === 'ok' ? { state: 'ok', parks: new Set(d.parks) } : { state: d.state };
+      if (d.state !== 'ok') console.info(`[PHH] no hunter log for the scan filter: ${d.state}`);
+      scanner.render();
     });
   }
 
@@ -319,8 +367,11 @@
 
   function applySettings(s) {
     const was = wanted();
+    const scanWas = settings.enableScan;
     settings = s;
     settingsGen++;
+    scanner.apply();
+    if (settings.enableScan && !scanWas) requestHunted();
     if (!wanted()) { clearAll(); return; }
     if (!was) { connector = { state: 'unknown' }; requestConnector(); lastRefresh = 0; heartbeat(); }
     schedule();
@@ -342,8 +393,9 @@
 
   requestConnector();
   timers.push(setInterval(requestConnector, 30_000));
+  timers.push(setInterval(requestHunted, 5 * 60_000));
   timers.push(setInterval(heartbeat, HEARTBEAT_MS));
   heartbeat();
 
-  console.log('[PHH] loaded on next.pota.app (beta): QSY, LOG and the row highlight.');
+  console.log('[PHH] loaded on next.pota.app (beta): QSY, LOG, the row highlight and the scan.');
 })();

@@ -316,8 +316,11 @@ connector, no radio, no scan — and reuses the QSY path exactly.
 
 **The order and the arithmetic are pure; the DOM, the timer and the radio are not.**
 `src/lib/scan.js` builds the queue, wraps the cursor, resolves a pair to a live record,
-and decides what is tunable — all tested outside a browser. `main.js` owns the parts that
-cannot be: which row to mark, when to scroll, when to fire the next tune.
+and decides what is tunable — all tested outside a browser. `src/content/scanner.js`
+owns the parts that cannot be: the panel, the timer, when to fire the next tune. It is
+shared by both sites; each site's script tells it only the rendered rows in order, which
+row shows a pair, and which element carries the marker (the row on pota.app, the
+`.spot-card` or row on the beta).
 
 **The queue is frozen at Start, in on-screen row order, as `{activator, reference}`
 pairs.** Row order — not the feed's — is what "down the list" means to the operator, so
@@ -507,8 +510,9 @@ src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
 src/content/adapters.js    the only module aware of page markup (both sites)
 src/content/actions.js     what QSY and LOG do, shared by both sites' scripts
-src/content/main.js        pota.app: matching, annotation, mutation handling, the scan
-src/content/next.js        next.pota.app (beta): QSY and LOG only
+src/content/scanner.js     the scan control, shared by both sites' scripts
+src/content/main.js        pota.app: matching, annotation, mutation handling
+src/content/next.js        next.pota.app (beta): QSY, LOG, highlight, scan
 src/content/logpanel.js    the log-a-contact form
 src/content/floatpanel.js  draggable position-remembered panel, shared
 src/content/antennabar.js  the floating antenna-switch control
