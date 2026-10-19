@@ -21,7 +21,7 @@
   // Positions 1..3 are the antennas; 0 is all off. The flow's function checks ant1,
   // then ant2, then ant3 - first truthy wins - and falls through to "s0;", so exactly
   // one true, or none, is the shape it expects.
-  const DEFAULT_LABELS = ['KX3', 'HL2', 'AUX'];
+  const DEFAULT_LABELS = ['Ant 1', 'Ant 2', 'Ant 3'];
   const DEFAULT_POLL_SEC = 60;
   const MIN_POLL_SEC = 10;   // a request to the LAN; faster buys nothing
   const MAX_POLL_SEC = 3600;

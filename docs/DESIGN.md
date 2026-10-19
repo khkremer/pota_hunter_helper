@@ -306,8 +306,8 @@ request from page CORS, and the Node-RED flow sends none. The control never fetc
 address is requested as an optional host permission when the feature is switched on, and
 again if it changes — the same flow as the connector.
 
-Labels for the three positions are a setting (defaulting to the flow's own dashboard
-names), and so is the poll interval, clamped to a sane range. `All Off` is fixed.
+Labels for the three positions are a setting (defaulting to the generic `Ant 1`–`Ant 3`,
+since what is on each port is particular to each station), and so is the poll interval, clamped to a sane range. `All Off` is fixed.
 
 ## Scanning the list
 

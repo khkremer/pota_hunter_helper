@@ -481,7 +481,7 @@ section('antenna: labels fall back position by position');
 check('all three given', AN.labels({ antennaLabels: 'A, B, C' }), ['A', 'B', 'C']);
 check('spacing does not matter', AN.labels({ antennaLabels: '  A ,B ,  C ' }), ['A', 'B', 'C']);
 check('a short list keeps the defaults for the rest',
-  AN.labels({ antennaLabels: 'A' }), ['A', 'HL2', 'AUX']);
+  AN.labels({ antennaLabels: 'A' }), ['A', 'Ant 2', 'Ant 3']);
 check('blank means all defaults', AN.labels({ antennaLabels: '' }), AN.DEFAULT_LABELS);
 check('extra entries are ignored', AN.labels({ antennaLabels: 'A,B,C,D,E' }), ['A', 'B', 'C']);
 

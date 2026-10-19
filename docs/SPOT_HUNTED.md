@@ -45,7 +45,7 @@ GET https://api.pota.app/spot/hunted/{callsign}
 ```
 
 — public, no `authorization` header, confirmed live (`curl -s
-https://api.pota.app/spot/hunted/K5KHK` → `[{"activator":"W4BD","reference":"US-9935",
+https://api.pota.app/spot/hunted/N0CALL` → `[{"activator":"W1AW","reference":"US-0001",
 "mode":"CW","band":"40m"}, ...]`, note `band` comes back **lower-case**, unlike
 `src/lib/bands.js`'s output) — but pota.app's own client only polls it every **600 seconds**
 (its `refreshHuntedCountdown` timer; `GET /v1/spots` itself is polled every **60 seconds**, both
