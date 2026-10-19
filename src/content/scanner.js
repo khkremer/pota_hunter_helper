@@ -24,8 +24,14 @@
   // newParksFilter: whether the panel offers its own "new parks" checkbox. A site that
   // filters its list by hunted status itself passes false, and the scan follows whatever
   // the list shows; startHint then says where that filter is.
+  //
+  // panelKey: where the panel's dragged position is remembered. Each site needs its own:
+  // a spot that is clear on one can be under the other's app bar, which draws above our
+  // panels (deliberately - they stay below the sites' menus), leaving the panel there
+  // but unreachable.
   function create({ ask, settings, hunted, spots, qsyAvailability, pairsInOrder,
-                    findRow, schedule, isDead, newParksFilter = true, startHint = '' }) {
+                    findRow, schedule, isDead, newParksFilter = true, startHint = '',
+                    panelKey = 'phhScanPanelPos' }) {
 
     // `queue` is a frozen array of pairs in display order; `cursor` indexes it.
     let scan = { on: false, paused: false, queue: [], cursor: -1, timer: null };
@@ -214,7 +220,7 @@
     function ensurePanel() {
       if (panel) return;
       panel = self.PHH_FLOATPANEL.create({
-        storageKey: 'phhScanPanelPos', handleText: 'SCAN', className: 'phh-scanpanel'
+        storageKey: panelKey, handleText: 'SCAN', className: 'phh-scanpanel'
       });
 
       const startBtn = button('▶', () => (scan.on ? stop() : start()));

@@ -121,6 +121,7 @@
     // shown - so a second, invisible filter here would only disagree with it. The site's
     // also updates the moment a park is logged; our copy of the hunter log lags.
     newParksFilter: false,
+    panelKey: 'phhScanPanelPosNext',
     startHint: "To scan only parks you need, set the site's Filter & Sort → Need/ATNO."
   });
 
