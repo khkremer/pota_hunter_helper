@@ -16,7 +16,9 @@
   const OFF_LABEL = 'All Off';
   // Where the operator dragged the control to, if anywhere. Its own storage key, not a
   // setting, so writing it does not go through PHH_SETTINGS.onChange and re-enter apply().
-  const POS_KEY = 'phhAntennaBarPos';
+  // Remembered per site: the same spot can be clear on pota.app and under next.pota.app's
+  // app bar, which draws above this panel and would leave it there but unreachable.
+  const POS_KEY = location.hostname === 'next.pota.app' ? 'phhAntennaBarPosNext' : 'phhAntennaBarPos';
 
   let settings = self.PHH_SETTINGS.DEFAULTS;
   let bar = null;             // the container, or null when not built
