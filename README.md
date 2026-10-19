@@ -37,7 +37,9 @@ extension adds — never-hunted parks, the activator's comment, regions, hiding 
 re-spotted. There the extension adds only `QSY` (or click the frequency), `LOG`, the
 row highlight, the scan and the antenna switch, in all three of its views (table, list
 and cards), using the same options, connector and Node-RED address. The scan steps down
-the spots in whichever view is showing.
+the spots in whichever view is showing; to scan only parks you still need, use the
+site's own **Filter & Sort → Need/ATNO → Hunt Needed** (the panel's "new parks" box is
+pota.app only).
 
 ## Install
 

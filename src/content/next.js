@@ -38,8 +38,9 @@
   // activator|reference key so it follows the activation as the list re-sorts.
   let selectedKey = null;
 
-  // The hunter log, for the scan's "new parks" filter and nothing else - the beta marks
-  // never-hunted parks itself. Null until it arrives; the filter stays off meanwhile.
+  // The hunter log. The beta marks and filters never-hunted parks itself, so nothing on
+  // this page uses it; it is fetched anyway to keep the worker's copy current for the
+  // options page (status, export) while the operator works on the beta.
   let hunted = null;             // { state, parks:Set }
 
   const key = (activator, reference) => `${activator}|${reference}`;
@@ -115,7 +116,12 @@
   const scanner = self.PHH_SCANNER.create({
     ask, settings: () => settings, hunted: () => hunted, spots: () => lastSpots,
     qsyAvailability: actions.qsyAvailability, pairsInOrder: scanPairsInOrder,
-    findRow: scanRowFor, schedule: () => schedule(), isDead: () => dead
+    findRow: scanRowFor, schedule: () => schedule(), isDead: () => dead,
+    // The beta's own Need/ATNO filter narrows the list, and the scan walks the list as
+    // shown - so a second, invisible filter here would only disagree with it. The site's
+    // also updates the moment a park is logged; our copy of the hunter log lags.
+    newParksFilter: false,
+    startHint: "To scan only parks you need, set the site's Filter & Sort → Need/ATNO."
   });
 
   // --- the controls ------------------------------------------------------------
@@ -336,14 +342,12 @@
   // As on the current site. The worker reads the beta's own token when this one - the
   // cookie copy, which the beta lets go stale - has expired.
   function requestHunted() {
-    if (!settings.enableScan) return;
     const { token, source } = self.PHH_ACTIONS.localToken();
     ask({ type: 'hunted', token, source }).then(res => {
       if (!res?.ok) return;
       const d = res.data;
       hunted = d.state === 'ok' ? { state: 'ok', parks: new Set(d.parks) } : { state: d.state };
-      if (d.state !== 'ok') console.info(`[PHH] no hunter log for the scan filter: ${d.state}`);
-      scanner.render();
+      if (d.state !== 'ok') console.info(`[PHH] no hunter log: ${d.state}`);
     });
   }
 
@@ -367,11 +371,9 @@
 
   function applySettings(s) {
     const was = wanted();
-    const scanWas = settings.enableScan;
     settings = s;
     settingsGen++;
     scanner.apply();
-    if (settings.enableScan && !scanWas) requestHunted();
     if (!wanted()) { clearAll(); return; }
     if (!was) { connector = { state: 'unknown' }; requestConnector(); lastRefresh = 0; heartbeat(); }
     schedule();
@@ -393,6 +395,7 @@
 
   requestConnector();
   timers.push(setInterval(requestConnector, 30_000));
+  requestHunted();
   timers.push(setInterval(requestHunted, 5 * 60_000));
   timers.push(setInterval(heartbeat, HEARTBEAT_MS));
   heartbeat();

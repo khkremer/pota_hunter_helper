@@ -356,6 +356,15 @@ references absent from the hunter log) is a toggle on the panel, since it is fli
 mid-session, and it takes effect on the next lap rather than reshuffling the queue
 underfoot.
 
+On next.pota.app the panel has no such toggle. The beta filters its own list (Filter &
+Sort → Need/ATNO → Hunt Needed, by the same rule: signed in, park not in the hunter log),
+and the scan walks the list as shown, so a second filter in the panel could only disagree
+with the screen. The site's filter is also current the moment a park is logged, where
+the worker's copy of the hunter log is refreshed every five minutes. The shared
+`scanNewParksOnly` setting is ignored there, not merely hidden, so turning it on for
+pota.app cannot narrow the beta's scan invisibly. The beta tab still fetches the hunter
+log, which keeps the worker's copy current for the options page.
+
 The panel is a second floating control, built on the shared `src/content/floatpanel.js`
 (drag by a handle, position remembered in its own storage key, clamped on resize) — the
 antenna panel still carries its own copy of that until it is migrated.

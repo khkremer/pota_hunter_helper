@@ -1050,6 +1050,30 @@ async function scannerSections() {
   check('stopped', start.textContent, '▶');
   check('marker cleared', rowA.classList.contains('phh-scanning'), false);
   sc.destroy();
+
+  section('scanner: a site with its own hunted filter gets no checkbox');
+  {
+    const sent2 = [];
+    const s2 = { enableScan: true, enableQsy: true, scanDwellSec: '60', scanNewParksOnly: true };
+    const sc2 = self.PHH_SCANNER.create({
+      ask: async m => { sent2.push(m); return { ok: true, result: { state: 'tuned' } }; },
+      settings: () => s2, hunted: () => ({ state: 'ok', parks: new Set(['DE-0604']) }),
+      spots: () => spots, qsyAvailability: () => ({ ok: true, why: '' }),
+      pairsInOrder: () => pairs, findRow: () => null, schedule() {}, isDead: () => false,
+      newParksFilter: false, startHint: 'Use the site filter.'
+    });
+    sc2.apply();
+    const kids = panel.body.children;
+    check('no checkbox in the panel', kids.some(k => (k.children || []).some(c => c.type === 'checkbox')), false);
+    check('five controls: three buttons, counter, message', kids.length, 5);
+    check('start button points at the site filter', kids[0].title,
+          'Start scanning down the list. Use the site filter.');
+    kids[0].fire('click');
+    await new Promise(r => setTimeout(r, 0));
+    check('the shared new-parks setting is ignored: a hunted park is still scanned',
+          sent2.map(m => m.spot.activator), ['DF9HC']);
+    sc2.destroy();
+  }
   globalThis.document = savedDoc;
 }
 

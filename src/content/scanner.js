@@ -20,8 +20,12 @@
   // content script's current values. pairsInOrder() lists the rendered spots top to
   // bottom as { activator, reference }; findRow(pair) returns the element to scroll to,
   // or null. schedule() asks for a pass, which repaints the marker through mark().
+  //
+  // newParksFilter: whether the panel offers its own "new parks" checkbox. A site that
+  // filters its list by hunted status itself passes false, and the scan follows whatever
+  // the list shows; startHint then says where that filter is.
   function create({ ask, settings, hunted, spots, qsyAvailability, pairsInOrder,
-                    findRow, schedule, isDead }) {
+                    findRow, schedule, isDead, newParksFilter = true, startHint = '' }) {
 
     // `queue` is a frozen array of pairs in display order; `cursor` indexes it.
     let scan = { on: false, paused: false, queue: [], cursor: -1, timer: null };
@@ -29,8 +33,12 @@
     let ui = null;        // { start, pause, back, count, filter, msg } control refs
     let msgTimer = null;
 
+    // Without the checkbox the setting is ignored outright: it is shared with the other
+    // site, and honouring it here would narrow the scan with nothing on screen saying so.
+    const newOnly = () => newParksFilter && !!settings().scanNewParksOnly;
+
     const filterState = () => ({
-      newParksOnly: !!settings().scanNewParksOnly,
+      newParksOnly: newOnly(),
       huntedParks: hunted()?.state === 'ok' ? hunted().parks : null
     });
 
@@ -79,7 +87,7 @@
 
       const queue = PHH_SCAN.buildQueue(pairsInOrder(), filterState());
       if (!queue.length) {
-        flash(settings().scanNewParksOnly ? 'No new-park spots to scan.' : 'No spots to scan.');
+        flash(newOnly() ? 'No new-park spots to scan.' : 'No spots to scan.');
         return;
       }
       clearTimeout(scan.timer);
@@ -139,7 +147,7 @@
       const found = PHH_SCAN.seek(scan.queue, scan.cursor, spots(), dir);
       if (found.cursor < 0) {
         pause();
-        flash(settings().scanNewParksOnly
+        flash(newOnly()
           ? 'No new-park spots in the queue can be tuned right now.'
           : 'Nothing in the queue can be tuned right now.');
         return;
@@ -216,20 +224,24 @@
       const count = document.createElement('span');
       count.className = 'phh-scan-count';
 
-      const filterLabel = document.createElement('label');
-      filterLabel.className = 'phh-scan-filter';
-      const filter = document.createElement('input');
-      filter.type = 'checkbox';
-      filter.addEventListener('change', () => {
-        self.PHH_SETTINGS.save({ scanNewParksOnly: filter.checked });
-        if (scan.on) flash('New-parks filter takes effect on the next lap.');
-      });
-      filterLabel.append(filter, document.createTextNode(' new parks'));
+      let filter = null;
+      let filterLabel = null;
+      if (newParksFilter) {
+        filterLabel = document.createElement('label');
+        filterLabel.className = 'phh-scan-filter';
+        filter = document.createElement('input');
+        filter.type = 'checkbox';
+        filter.addEventListener('change', () => {
+          self.PHH_SETTINGS.save({ scanNewParksOnly: filter.checked });
+          if (scan.on) flash('New-parks filter takes effect on the next lap.');
+        });
+        filterLabel.append(filter, document.createTextNode(' new parks'));
+      }
 
       const msg = document.createElement('span');
       msg.className = 'phh-scan-msg';
 
-      panel.body.append(startBtn, pauseBtn, backBtn, count, filterLabel, msg);
+      panel.body.append(...[startBtn, pauseBtn, backBtn, count, filterLabel, msg].filter(Boolean));
       ui = { start: startBtn, pause: pauseBtn, back: backBtn, count, filter, msg };
       panel.mount();
       render();
@@ -241,7 +253,8 @@
       const signedIn = hunted()?.state === 'ok';
 
       ui.start.textContent = scan.on ? '■' : '▶';
-      ui.start.title = scan.on ? 'Stop the scan' : 'Start scanning down the list';
+      ui.start.title = scan.on ? 'Stop the scan'
+        : 'Start scanning down the list' + (startHint ? '. ' + startHint : '');
       ui.start.disabled = !scan.on && !can.ok;
 
       ui.pause.textContent = scan.paused ? '▶' : '⏸';
@@ -251,11 +264,13 @@
       ui.back.title = 'Pause and step back one';
       ui.back.disabled = !scan.on;
 
-      ui.filter.checked = !!settings().scanNewParksOnly;
-      ui.filter.disabled = settings().scanNewParksOnly ? false : !signedIn;
-      ui.filter.parentElement.title = signedIn
-        ? 'Scan only parks not in your hunter log'
-        : 'Sign in to pota.app to filter by new parks';
+      if (ui.filter) {
+        ui.filter.checked = !!settings().scanNewParksOnly;
+        ui.filter.disabled = settings().scanNewParksOnly ? false : !signedIn;
+        ui.filter.parentElement.title = signedIn
+          ? 'Scan only parks not in your hunter log'
+          : 'Sign in to pota.app to filter by new parks';
+      }
 
       ui.count.textContent = scan.on
         ? `${scan.queue.length ? scan.cursor + 1 : 0} / ${scan.queue.length}`
