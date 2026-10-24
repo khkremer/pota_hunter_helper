@@ -1,11 +1,10 @@
-// The QSY and LOG controls' behaviour, shared by every site the extension runs on.
+// What the QSY and LOG controls do: the worker requests, the messages for each outcome,
+// the log form, the re-spot rules.
 //
-// pota.app and its successor (next.pota.app) differ in markup, routing and framework,
-// but what happens when the operator presses QSY or LOG does not: the same worker
-// requests, the same messages for the same outcomes, the same log form, the same
-// re-spot rules. That part lives here once - a second copy is exactly how two sites'
-// rules start to drift. Each site's content script keeps only what is genuinely about
-// its page: finding rows, matching them to the feed, and where the controls go.
+// Kept apart from main.js, which is only about the page - finding rows, matching them to
+// the feed, and where the controls go. It was split out when the extension served the
+// previous pota.app and its successor at once, so the two could not drift apart; the
+// split still keeps page markup out of the behaviour, and the behaviour testable.
 //
 // A factory, because the state it reads (settings, connector status) and the way it
 // reaches the worker belong to the content script that uses it.
@@ -234,11 +233,9 @@
   // amazon-cognito-identity-js's localStorage convention, and a cookie-backed store
   // is the opt-in variant, so today's arrangement is the less usual one.
   //
-  // next.pota.app keeps the same cookies, under the same names, on the parent pota.app
-  // domain, so this reads the beta's too (checked on the beta, 2026-10). But the beta
-  // renews its session only in its own store and lets the cookie copy go stale, so the
-  // worker falls back to the store's token when this one has expired (storeToken() in
-  // background.js).
+  // The site renews its session only in its own store and lets this cookie copy go
+  // stale, so the worker falls back to the store's token when this one has expired
+  // (storeToken() in background.js).
   //
   // The token therefore transits page context, which DR-1.4 preferred to avoid. Since
   // the cookie is not HttpOnly and any script on the page can already read it, this

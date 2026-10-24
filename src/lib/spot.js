@@ -14,8 +14,7 @@
   //
   // NOT "Web", which is what the site itself sends. Third-party tools name themselves -
   // the live feed carries Ham2K Portable Logger, HAMRS Pro, Smart Logger, parkwatch -
-  // and `source` is what tells a human spot from an automatic one, including in this
-  // extension's own indicators. Claiming to be the website would be a small lie with
+  // and `source` is what tells a human spot from an automatic one. Claiming to be the website would be a small lie with
   // visible consequences.
   const SOURCE = 'POTA Hunter Helper';
 

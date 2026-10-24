@@ -8,7 +8,30 @@ handlers in `pota_proxy/server.js`. Revised once already: the first version of t
 recommended re-fetching `GET /spot/hunted/{callsign}` right after a respot as the mechanism —
 that turned out to be wrong. Read on for what actually makes a row disappear.
 
-## The two things pota.app's own site does after a successful respot
+## Today's site: the same action on a Pinia store
+
+Since 2026-10 pota.app is a Vue 3 / Pinia site (first served as the next.pota.app beta),
+and the mechanism carried over: its spot form calls `addHunted` on its Pinia `spots`
+store after a successful `POST /spot`, with the same `{activator, reference, mode,
+frequency}` payload. The action derives the band from the frequency against the site's
+own band table, and adds `{activator, reference, band, mode}` to the store's `hunted`
+list unless it is already there (checked in the bundle, 2026-10-24):
+
+```js
+addHunted(e) {
+  const band = /* e.frequency / 1e3 against the site's band table, upper-cased; "Other" if none */;
+  const r = Array.from(this.hunted);
+  r.some(d => d.activator === e.activator && d.reference === e.reference
+            && d.band === band && d.mode === e.mode)
+    || (r.push({ activator: e.activator, reference: e.reference, band, mode: e.mode }),
+        this.setHunted(r));
+}
+```
+
+The rest of this document describes how it was found, on the previous site, where the
+same action lived in a Vuex store.
+
+## The two things the previous pota.app did after a successful respot
 
 Its spot-dialog `save()` method (`js/app.<hash>.js`, search for `"/spot"`):
 
@@ -65,22 +88,24 @@ This is a third, different thing: a **local, optimistic, session-scoped** mark k
 succeeds, with no server round trip needed to confirm it. **Respotting is the trigger, not a
 confirmed QSO** — this reflects "I interacted with this spot," matching pota.app's own semantics
 exactly, but worth surfacing wherever it's used so it doesn't read as equivalent to the
-award-tracked `NEW PARK` indicator.
+award-tracked hunter log the extension downloads.
 
 ## What this extension does
 
 The smallest version that works: after `respot()` in `background.js` gets `state ===
 'spotted'`, `markHuntedOnPage()` injects into the tab the request came from (`world: 'MAIN'`,
-via the `scripting` permission) and dispatches pota.app's **own** `addHunted` action with the
+via the `scripting` permission) and calls pota.app's **own** `addHunted` action with the
 posted `{activator, reference, mode, frequency}`. pota.app's store then derives the band and
-hides the row exactly as its own respot dialog would.
+hides the row exactly as its own spot form would.
 
-- It reaches into pota.app's internals (`#app.__vue__.$store`), which are not an API. Both
-  sides swallow failure: if the site changes, rows simply stop disappearing and the respot
-  result is unaffected.
+- It reaches into pota.app's internals
+  (`#app.__vue_app__.config.globalProperties.$pinia._s.get('spots')`), which are not an
+  API. Both sides swallow failure: if the site changes, rows simply stop disappearing and
+  the respot result is unaffected. (On the previous site it dispatched the Vuex action on
+  `#app.__vue__.$store` instead.)
 - Not every time, observed in use. Known gaps: a respot whose reply was lost and was only
   confirmed afterwards from the feed (`confirmSpot`) is not marked, and the options-page
-  self-test has no tab to mark. Nothing in the extension's own chips reads this mark.
+  self-test has no tab to mark.
 - The mark lives in the page's memory, so it resets on reload — the same as pota.app's own.
 
 ## Fuller integration (not done)
@@ -101,13 +126,15 @@ The design originally proposed — kept for if the in-page dispatch stops being 
   `requestHunted()` cadence, purely as a backstop that survives a worker restart — pota_proxy
   does this too (`fetchSpotHunted`, cached 600s to match the site's own polling), but it is not
   load-bearing for the instant-disappear behavior.
-- `main.js` / indicators: decide whether this feeds the existing `NEW PARK` chip (suppress it
-  once session-hunted, matching pota.app's own filter semantics more closely) or gets its own
-  chip. Either changes `annotate()` and the `phh-need-park` logic in `src/lib/hunted.js`.
 
 ## Reproducing this if pota.app's bundle changes
 
-The hashes in the script tags (`app.<hash>.js`) change on every deploy. To relocate this logic
-later: fetch `https://pota.app/`, grab the `app.*.js` URL from the `<script>` tag, and search it
-for `"/spot"` (the dialog's `save()`, right next to the `addHunted` dispatch), for `addHunted:`
-(the mutation itself), and for `refreshCountdown`/`refreshHuntedCountdown` (the polling cadence).
+The hashes in the script names change on every deploy. To relocate this logic: fetch
+`https://pota.app/`, take the `assets/index-<hash>.js` URL from its `<script>` tag, and
+search it for `addHunted(` (the store action) and `"spots"` (the store's definition). The
+spot form itself is in a lazily loaded chunk (`assets/SpotForm-<hash>.js`), named in the
+index bundle's import map.
+
+On the previous site the bundle was `js/app.<hash>.js`; the search terms were `"/spot"`
+(the dialog's `save()`), `addHunted:` (the mutation) and
+`refreshCountdown`/`refreshHuntedCountdown` (the polling cadence).

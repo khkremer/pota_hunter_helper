@@ -1,10 +1,10 @@
 // A floating control for the Node-RED antenna switch.
 //
-// Kept out of main.js on purpose. That file matches feed records to rows and annotates
-// them; this is a single page-global control that has nothing to do with any row. It
-// carries its own small lifecycle - context check, ask(), shutdown - rather than share
-// main.js's, so the two features stay independent and this one's placement can move
-// without touching the annotation code.
+// Kept out of main.js on purpose. That file matches feed records to rows and puts
+// controls on them; this is a single page-global control that has nothing to do with
+// any row. It carries its own small lifecycle - context check, ask(), shutdown - rather
+// than share main.js's, so the two features stay independent and this one's placement
+// can move without touching the row code.
 //
 // The control never fetches. Content scripts cannot read a cross-origin reply anyway;
 // it messages the worker, which holds the host permission. See src/lib/antenna.js and
@@ -16,9 +16,10 @@
   const OFF_LABEL = 'All Off';
   // Where the operator dragged the control to, if anywhere. Its own storage key, not a
   // setting, so writing it does not go through PHH_SETTINGS.onChange and re-enter apply().
-  // Remembered per site: the same spot can be clear on pota.app and under next.pota.app's
-  // app bar, which draws above this panel and would leave it there but unreachable.
-  const POS_KEY = location.hostname === 'next.pota.app' ? 'phhAntennaBarPosNext' : 'phhAntennaBarPos';
+  // The key the next.pota.app beta used, kept so the position chosen there carries over.
+  // The previous site's key holds positions from a different layout, some of them under
+  // this one's app bar, which draws above this panel and would leave it unreachable.
+  const POS_KEY = 'phhAntennaBarPosNext';
 
   let settings = self.PHH_SETTINGS.DEFAULTS;
   let bar = null;             // the container, or null when not built

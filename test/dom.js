@@ -1,4 +1,4 @@
-// A minimal DOM good enough to run the layout adapters outside a browser.
+// A minimal DOM good enough to run the page adapter outside a browser.
 //
 // Not a general HTML engine - it implements exactly the surface adapters.js uses:
 // getAttribute, querySelector(All), closest, textContent, parentElement, contains,
@@ -6,9 +6,9 @@
 // to the forms actually used: tag, #id, .class, [attr], [attr*="value"] (and ^=, $=, =),
 // and descendant combinators.
 //
-// The point is to let the adapters be tested against captured markup, so a change to
-// pota.app's page structure fails a test run rather than silently emptying the
-// spot list annotations.
+// The point is to let the adapter be tested against captured markup, so a change to
+// pota.app's page structure fails a test run rather than silently leaving the spot
+// list without controls.
 
 'use strict';
 

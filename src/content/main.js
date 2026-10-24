@@ -1,80 +1,51 @@
-// Walking skeleton: match feed records to rendered rows, and annotate.
+// QSY, LOG, the row highlight and the scan on pota.app's spot list.
 //
-// The design constraint this exists to prove: the site REUSES row elements and
-// mutates their content in place. A row that showed one activation a moment ago may
-// now show a different one, with no element replacement and no user action - the list
-// is sorted by most-recent spot and re-spots arrive continuously. So the presence of
-// an annotation is never evidence that it is still correct (FR-1.6).
+// Deliberately small. The site already does much of what an extension might add - the
+// never-hunted highlight and filter, the activator's comment, the region, hiding a spot
+// once re-spotted - so this adds only what it lacks: tuning the radio, logging the contact
+// through the local connector, the highlight, and the scan. What those controls DO is in
+// actions.js and scanner.js; this file is about finding the spots and putting the
+// controls on them. (The previous pota.app, before 2026-10, had a script of its own with
+// annotations; it is in the git history.)
+//
+// The site renders spots from a live list and re-uses elements as it re-sorts, so:
+//  - a control never trusts what it was drawn for; the row is re-read when it is pressed
+//    and must still show the same activation (verifyRow);
+//  - the frequency cell belongs to the site, so its listener captures the ROW and
+//    resolves the spot from the feed at click time;
+//  - our nodes are re-asserted on every pass, and rebuilt only when the spot changes.
 
 (() => {
   'use strict';
 
-  const { detect } = self.PHH_ADAPTERS;
-
-  const MARKER = 'phh-badge';
+  const A = self.PHH_ADAPTER;
   const HEARTBEAT_MS = 1_000;
   const REFRESH_MS = 30_000;
 
-  const onSpotsPage = () => location.hash === '' || location.hash === '#/';
-
-  let observer = null;
-  let bound = null;      // { adapter, container }
-  let pending = false;
+  let settings = self.PHH_SETTINGS.DEFAULTS;
+  let settingsGen = 0;
+  let connector = { state: 'unknown' };
   let lastSpots = [];
   let lastRefresh = 0;
-  let settings = self.PHH_SETTINGS.DEFAULTS;
-  // Bumped whenever settings or hunted data change, so already-annotated rows are
-  // re-rendered rather than skipped by the identity check.
-  let settingsGen = 0;
-
-  // Personal "have I worked this" data. Null until it arrives, and it may never
-  // arrive - the user need not be signed in. Every indicator that depends on it is
-  // suppressed while it is null: claiming every park is needed would be worse than
-  // claiming nothing (DR-2.1).
-  let hunted = null;             // { state, parks:Set, locations:Set }
-
-  // Whether the local connector is answering, and what it says it can do. A connector
-  // is a separate program on the operator's machine and can stop at any moment, so the
-  // controls that need it are disabled while it is down rather than left looking
-  // available and failing when pressed.
-  let connector = { state: 'unknown' };
-
-  // The row the operator is working, picked by clicking it. The list re-sorts under the
-  // operator while they hunt, so the highlight follows the activation, not the element:
-  // stored as the stable activator|reference key and re-asserted on every pass, the same
-  // way the scan marker is. Set by clicking the row or tuning to it with QSY; cleared by
-  // clicking the row again or by logging the contact.
-  let selectedKey = null;
-
-  // Set once the extension context is gone; everything then becomes a no-op.
+  let container = null;
+  let observer = null;
+  let pending = false;
   let dead = false;
   const timers = [];
 
-  // Instrumentation for the soak test: if matching is ever wrong, these move.
-  // NOTE: these are cumulative row-visits across all passes, not current state.
-  const stats = { passes: 0, deferred: 0, annotated: 0, skipped: 0, unmatched: 0, mismatched: 0 };
+  // The spot being worked. The list re-sorts under the operator while they hunt, so the
+  // highlight follows the activation, not the element: held as the activator|reference
+  // key and re-asserted on every pass. Set by clicking the spot or by a successful QSY,
+  // cleared by clicking it again or by logging it.
+  let selectedKey = null;
 
   const key = (activator, reference) => `${activator}|${reference}`;
   const keyOf = spot => ({ activator: String(spot.activator).toUpperCase(),
                            reference: String(spot.reference).toUpperCase() });
 
-  function snapshot() {
-    return {
-      ...stats,
-      spots: lastSpots.length,
-      // Explicit null, never undefined: JSON.stringify drops undefined keys, which
-      // made an unbound extension look like a merely truncated stats object.
-      layout: bound ? bound.adapter.name : null
-    };
-  }
+  const wanted = () => settings.enableQsy || settings.enableLogging || settings.enableScan;
 
-  // Mirrored onto the DOM so stats are readable from the page's console context too.
-  // Content-script globals are not, because content scripts run in an isolated world.
-  function publishStats() {
-    try {
-      document.documentElement.dataset.phhStats = JSON.stringify(snapshot());
-    } catch { /* diagnostics must never break the page */ }
-  }
+  // --- reaching the worker ---------------------------------------------------
 
   // Reloading, updating or disabling the extension orphans any content script already
   // injected into an open tab: chrome.runtime is severed and sendMessage throws
@@ -83,37 +54,19 @@
     try { return !!chrome.runtime?.id; } catch { return false; }
   }
 
-  // Stop cleanly rather than tick forever against a dead worker.
-  //
-  // Injected nodes are removed, not left in place: an orphaned script cannot update
-  // them, and rows keep changing identity underneath, so within seconds every
-  // annotation would describe a different spot than the row it sits on. Showing
-  // nothing is the honest failure (FR-1.5).
+  // An orphaned script cannot update its controls, and rows keep changing underneath
+  // them, so everything we added is removed rather than left to describe the wrong spot.
   function shutdown(why) {
     if (dead) return;
     dead = true;
     for (const t of timers) clearInterval(t);
     timers.length = 0;
-    scanner.destroy();
     observer?.disconnect();
-    try {
-      for (const n of document.querySelectorAll('.' + MARKER + ', td.phh-cell')) n.remove();
-      // Our own nodes can simply go. The frequency cells cannot: they belong to the site,
-      // and all we did was decorate them. Removing the decoration is the whole cleanup -
-      // left behind, the column would still invite a click that can no longer do anything,
-      // because the listener's only route to the radio is a worker we can no longer reach.
-      for (const n of document.querySelectorAll('.phh-freq')) {
-        n.classList.remove('phh-freq');
-        n.removeAttribute('title');
-      }
-      for (const n of document.querySelectorAll('.phh-selected')) n.classList.remove('phh-selected');
-      delete document.documentElement.dataset.phhStats;
-    } catch { /* the page may be tearing down too */ }
+    scanner.destroy();
+    try { clearAll(); } catch { /* the page may be tearing down too */ }
     console.info(`[PHH] stopped: ${why}. Reload the page to resume.`);
   }
 
-  // Wraps sendMessage so an invalidated context shuts us down instead of raising an
-  // unhandled rejection on every tick.
   function ask(message) {
     return new Promise(resolve => {
       if (dead) return resolve(null);
@@ -135,573 +88,321 @@
     });
   }
 
-  async function requestSpots() {
-    const res = await ask({ type: 'spots' });
-    if (!res) return null;
-    if (!res.ok) { console.warn('[PHH] spot fetch failed:', res.error); return null; }
-    return res.spots;
-  }
-
-  function badgeFor(row) {
-    let el = row.querySelector('.' + MARKER);
-    if (!el) {
-      el = document.createElement('span');
-      el.className = MARKER;
-      // The adapter decides where annotations can live - the two layouts differ, and
-      // the table has no spare room in any existing cell.
-      bound.adapter.mount(row).appendChild(el);
-    }
-    return el;
-  }
-
-  function chip(cls, text, title) {
-    const s = document.createElement('span');
-    s.className = 'phh-chip ' + cls;
-    s.textContent = text;
-    if (title) s.title = title;
-    return s;
-  }
-
-  function lookupLink(label, href, title) {
-    const a = document.createElement('a');
-    a.className = 'phh-chip phh-link';
-    a.textContent = label;
-    a.href = href;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.title = title;
-    // The row itself is clickable in places; don't let a lookup trigger it.
-    a.addEventListener('click', e => e.stopPropagation());
-    return a;
-  }
-
-  // QSY/LOG behaviour shared with the next.pota.app script - see actions.js.
   const actions = self.PHH_ACTIONS.create({
-    ask: m => ask(m), settings: () => settings, connector: () => connector
+    ask, settings: () => settings, connector: () => connector
   });
-  const { qsyAvailability, tuneTitle, connectorReason, buttonReporter, cellReporter } = actions;
-  const localToken = self.PHH_ACTIONS.localToken;
 
-  // Rebuilt wholesale on every identity change rather than appended to. Injected
-  // nodes survive the site's in-place content patching, so a stale chip would
-  // otherwise sit there looking authoritative while describing a different spot
-  // (FR-1.7).
-  function annotate(row, spot) {
-    const el = badgeFor(row);
-    el.textContent = '';
-
-    // "Have I worked this?" indicators. Rendered first - they are the reason a hunter
-    // scans the list at all - and only when the personal data is actually loaded.
-    if (hunted?.state === 'ok') {
-      if (settings.showNeededPark && PHH_HUNTED.isNeededPark(spot.reference, hunted.parks)) {
-        el.append(chip('phh-need phh-need-park', 'NEW PARK',
-          `${spot.reference} is not in your hunter log`));
-      }
-      if (settings.showNeededLocation) {
-        // A park may span several regions; it is worth chasing if ANY of them is one
-        // you have never hunted. Matching the whole comma-joined string would flag
-        // every multi-region park forever (FR-2.2).
-        const fresh = PHH_HUNTED.newRegions(spot.locationDesc, hunted.locations);
-        if (fresh.length) {
-          el.append(chip('phh-need phh-need-loc', 'NEW ' + fresh.join(' '),
-            `You have never hunted a park in ${fresh.join(', ')}`));
-        }
-      }
-    }
-
-    const band = PHH_BANDS.bandFor(spot.frequency);
-    const mins = PHH_SPOTINFO.minutesLeft(spot);
-    const self_ = PHH_SPOTINFO.isSelfSpot(spot);
-    const auto = PHH_SPOTINFO.isAutomatic(spot);
-    const rbn = PHH_SPOTINFO.rbnDetail(spot);
-    const comment = PHH_SPOTINFO.bestComment(spot);
-
-    if (settings.showBand) {
-      el.append(band
-        ? chip('phh-band', band, `${spot.frequency} kHz`)
-        // A frequency in no allocation is almost always MHz typed where kHz was
-        // expected. Flag it rather than guessing a band (FR-2.11).
-        : chip('phh-band phh-warn', '?',
-               `${spot.frequency} kHz is in no amateur band — probably mistyped`));
-    }
-
-    if (settings.showLifetime) {
-      el.append(chip('phh-life' + (mins <= 5 ? ' phh-fading' : ''), `${mins}m`,
-        `Drops off the list in ${mins} min unless re-spotted (${spot.count} spots so far)`));
-    }
-
-    if (settings.showSelfSpot) {
-      const label = self_ ? 'self' : auto ? 'auto' : 'hunter';
-      const why = self_ ? 'Spotted by the activator'
-        : auto ? `Automatic spot via ${spot.spotter}`
-        : `Spotted by ${spot.spotter}`;
-      el.append(chip('phh-src phh-src-' + label, label, why));
-    }
-
-    if (settings.showRbnDetail && rbn) {
-      const parts = [];
-      if (rbn.db !== null) parts.push(`${rbn.db}dB`);
-      if (rbn.wpm !== null) parts.push(`${rbn.wpm}wpm`);
-      el.append(chip('phh-rbn', parts.join(' '),
-        `Reverse Beacon report via ${spot.spotter}`));
-    }
-
-    if (settings.enableQsy) {
-      const q = document.createElement('button');
-      const can = qsyAvailability();
-      q.className = 'phh-chip phh-qsy' + (band || !can.ok ? '' : ' phh-warn');
-      q.textContent = 'QSY';
-      q.disabled = !can.ok;
-      q.title = can.ok ? tuneTitle(spot, band) : can.why;
-      q.addEventListener('click', ev => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        qsyTo(row, spot, buttonReporter(q));
-      });
-      el.append(q);
-    }
-
-    if (settings.enableLogging) {
-      const b = document.createElement('button');
-      b.className = 'phh-chip phh-log';
-      b.textContent = 'LOG';
-      b.disabled = connector.state !== 'ok';
-      b.title = b.disabled
-        ? connectorReason()
-        : `Log a contact with ${spot.activator} at ${spot.reference}`;
-      // The stable key travels with the control, so submitting can confirm the row
-      // still means what it meant when the button was drawn.
-      b.dataset.phhKey = `${spot.activator}|${spot.reference}`.toUpperCase();
-      b.addEventListener('click', ev => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        openLogFor(row, spot, b);
-      });
-      el.append(b);
-    }
-
-    if (settings.linkQrz) {
-      el.append(lookupLink('QRZ', `https://www.qrz.com/db/${encodeURIComponent(spot.activator)}`,
-        `Callbook entry for ${spot.activator}`));
-    }
-    if (settings.linkRbn) {
-      el.append(lookupLink('RBN', `https://www.reversebeacon.net/main.php?spotted_call=${encodeURIComponent(spot.activator)}`,
-        `Where ${spot.activator} is being heard`));
-    }
-    if (settings.linkPskReporter) {
-      el.append(lookupLink('PSK', `https://pskreporter.info/pskmap?callsign=${encodeURIComponent(spot.activator)}`,
-        `Reception reports for ${spot.activator}`));
-    }
-
-    if (settings.showActivatorComment && comment?.fromActivator) {
-      const c = document.createElement('span');
-      c.className = 'phh-comment';
-      c.textContent = comment.text;
-      c.title = `${spot.activator}: ${comment.text}`;
-      el.append(c);
-    }
-
-    el.title =
-      `${spot.activator} @ ${spot.reference}\n` +
-      `${spot.frequency} kHz${band ? ` (${band})` : ' — no amateur band'} ${spot.mode || '(no mode)'}\n` +
-      `${spot.count} spots, source ${spot.source}, ${mins} min left`;
-  }
-
-  function observe() {
-    if (!bound) return;
-    observer.observe(bound.container, { childList: true, subtree: true, characterData: true });
-  }
-
-  function unbind(why) {
-    if (!bound) return;
-    observer?.disconnect();
-    bound = null;
-    console.log(`[PHH] unbound (${why})`);
-    publishStats();
-  }
-
-  // Idempotent, and cheap when already bound: a property check, no DOM query.
-  function ensureBound() {
-    if (bound && bound.container.isConnected) return true;
-    if (bound) unbind('container detached');
-    if (!onSpotsPage()) return false;
-
-    const found = detect();
-    if (!found) return false;      // markup unrecognized - nothing visible (FR-1.5)
-
-    bound = found;
-    observer ||= new MutationObserver(schedule);
-    observe();
-    console.log(`[PHH] bound to "${found.adapter.name}" layout`);
-    publishStats();
-    return true;
-  }
-
-  function pass() {
-    if (!ensureBound()) return;
-
-    // Nothing to match against yet. The observer fires as soon as the list renders,
-    // which on a fresh page load is before the first feed fetch resolves - so without
-    // this guard every row is counted unmatched for the first few passes, wasting the
-    // work and making a short run look badly broken (~45% unmatched over 11 passes)
-    // when it is only startup ordering.
-    if (!lastSpots.length) { stats.deferred++; return; }
-
-    const { adapter, container } = bound;
-
-    const index = new Map();
-    for (const s of lastSpots) {
-      index.set(key(s.activator?.toUpperCase(), s.reference?.toUpperCase()), s);
-    }
-
-    // Our own insertions would otherwise re-trigger the observer.
-    observer.disconnect();
-    try {
-      for (const row of adapter.findRows(container)) {
-        const got = adapter.extract(row);
-        // Before any skip below: a reused row that no longer matches must lose the
-        // highlight, or it would mark whatever the site has repopulated it with.
-        markSelectedRow(row, got);
-        if (!got) continue;
-
-        const spot = index.get(key(got.activator, got.reference));
-        if (!spot) { stats.unmatched++; continue; }
-
-        // Self-check: the feed record we matched must agree with what the row shows.
-        // If this ever fires, the matching rule is wrong.
-        if (spot.activator?.toUpperCase() !== got.activator) {
-          stats.mismatched++;
-          console.error('[PHH] MISMATCH', { row: got, spot });
-          continue;
-        }
-
-        // Re-assert where our annotations live, on every row, every pass - including
-        // rows whose content has not changed. The site's framework can move a foreign
-        // node while re-patching a row, and nothing else would ever put it back. Cheap:
-        // a property comparison unless something has actually moved.
-        bound.adapter.mount(row);
-
-        // Re-asserted every pass for the same reason, and additionally because this one
-        // decorates an element the SITE owns: a re-patch can drop our class, and the
-        // connector can go up or down without any row changing identity. Both would
-        // otherwise leave the column looking clickable when it is not, or the reverse.
-        bindFrequency(row, spot);
-
-        // The scan marker is re-asserted every pass too: the current pair changes as the
-        // scan steps, rows change identity underneath it, and annotate() is skipped by
-        // the identity stamp - so nothing else would keep it on the right row.
-        scanner.mark(row, got);
-
-        // Identity stamp, not badge-presence, is the only safe skip condition (FR-1.8).
-        // The settings generation is folded in so a preference change re-renders
-        // rows whose spot has not otherwise changed.
-        const stamp = `${spot.spotId}:${settingsGen}`;
-        if (row.__phhStamp === stamp) { stats.skipped++; continue; }
-        row.__phhStamp = stamp;
-        annotate(row, spot);
-        stats.annotated++;
-      }
-      stats.passes++;
-      publishStats();
-    } finally {
-      observe();
-    }
-  }
-
-  // Looks up the current feed record for whatever a row shows RIGHT NOW.
-  //
-  // Keyed on activator + reference, NOT spotId. spotId reflects the most recent spot for
-  // an activation and changes every time anyone re-spots it - which for an RBN-fed CW
-  // station is every few minutes. It identifies a record within one fetch; it does not
-  // survive between them.
-  function spotForRow(row) {
-    const got = bound?.adapter.extract(row);
-    if (!got) return null;
-    return lastSpots.find(s => s.activator?.toUpperCase() === got.activator
-                            && s.reference?.toUpperCase() === got.reference) || null;
-  }
-
-  // Tuning by clicking the frequency itself.
-  //
-  // The chips sit at the end of a variable-length list - NEW PARK, the region chip and
-  // the RBN detail chip all come and go, and the region chip's width varies with how many
-  // regions a park spans - so QSY lands somewhere different on every row. Picking it out
-  // means hunting for it, which is miserable when working down the list. The frequency
-  // column does not move, and it is already what the operator is reading when deciding
-  // whether to tune.
-  //
-  // ⚠ This element belongs to the SITE. We never rebuild it, so unlike a chip it is NOT
-  // replaced when the row changes identity - and rows are reused and repopulated
-  // continuously. A handler closing over a spot would therefore go stale silently and
-  // tune to a station the operator never chose. What is captured is the ROW, which is
-  // stable because cells do not migrate between rows; the activation is resolved from the
-  // feed at the moment of the click.
-  //
-  // The frequency is never read from the cell's text either. It is displayed data, and
-  // the feed is the source of truth (DR-5.2).
-  function bindFrequency(row, spot) {
-    const cell = bound.adapter.frequencyCell?.(row);
-    if (!cell) return;
-
-    if (!cell.__phhFreqBound) {
-      cell.__phhFreqBound = true;
-      cell.addEventListener('click', ev => {
-        // The class is the single source of truth for whether this is on offer, and it
-        // is re-asserted below on every pass. Checking it here means a cell left over
-        // from when the connector was up cannot act after it has gone down.
-        if (!cell.classList.contains('phh-freq')) return;
-        ev.preventDefault();
-        ev.stopPropagation();
-
-        const current = spotForRow(row);
-        if (!current) {
-          cellReporter(cell).flash({ cls: 'bad',
-            message: 'That row is no longer in the spot list.' });
-          return;
-        }
-        qsyTo(row, current, cellReporter(cell));
-      });
-    }
-
-    const can = qsyAvailability();
-    cell.classList.toggle('phh-freq', can.ok);
-    // Left plain when tuning is unavailable, so the column reads as ordinary data - the
-    // same as when rig control is switched off altogether. The tooltip carries the reason.
-    cell.title = can.ok ? tuneTitle(spot, PHH_BANDS.bandFor(spot.frequency)) : can.why;
-  }
-
-  // Confirms the row still describes the activation this control was drawn for.
-  //
-  // This is the whole of FR-5.10, and it belongs at the moment the operator ACTS -
-  // pressing a control - not later. Rows are reused and repopulated continuously, so a
-  // button drawn for one activation can, seconds later, be sitting on a row showing
-  // another; pressing it then would act on a station the operator never chose.
-  //
-  // It deliberately does NOT consult the spot feed. Whether an activation is still
-  // listed has no bearing on whether a contact happened.
-  function verifyRow(row, want) {
-    const got = bound?.adapter.extract(row);
-    if (!got) return { ok: false, why: 'That row is no longer readable. Reopen it from the list.' };
-    if (got.activator !== want.activator || got.reference !== want.reference) {
-      return {
-        ok: false,
-        why: `That row now shows ${got.activator} at ${got.reference}, not ` +
-             `${want.activator} at ${want.reference}. Nothing was done — reopen it from the list.`
-      };
-    }
-    return { ok: true };
-  }
-
-  // What happens once the form is open is shared with the next.pota.app script (see
-  // actions.js). What stays here is the part about this page: confirming the row still
-  // shows the activation the button was drawn for, and letting go of the highlight.
-  function openLogFor(row, spot, anchor) {
-    const check = verifyRow(row, keyOf(spot));
-    if (!check.ok) { console.warn('[PHH]', check.why); return; }
-
-    actions.openLog(spot, anchor, {
-      // Logged (or already in the log): this one is done, so let go of the highlight.
-      // Only if it is still the selected row - the operator may have picked another
-      // while the form was open.
-      onLogged(record) {
-        if (selectedKey === key(record.activator?.toUpperCase(), record.reference?.toUpperCase())) {
-          selectedKey = null;
-          schedule();
-        }
-      }
-    });
-  }
-
-  // ---------------------------------------------------------------- row highlight
-
-  function markSelectedRow(row, got) {
-    row.classList.toggle('phh-selected',
-      !!selectedKey && !!got && key(got.activator, got.reference) === selectedKey);
-  }
-
-  // One delegated listener rather than one per row: rows are reused, and this needs no
-  // per-row state. Clicks on anything interactive - the park link, our chips, the
-  // frequency cell when it tunes - are left alone; those either stop propagation
-  // themselves or mean something else. A drag that selected text is not a click either.
-  function onRowClick(ev) {
-    if (dead || !bound || ev.button !== 0) return;
-    const t = ev.target;
-    if (!(t instanceof Element) || t.closest('a, button, input, select, textarea, label, .phh-cell')) return;
-    if (String(getSelection?.() || '').trim()) return;
-
-    const row = bound.adapter.findRows(bound.container).find(r => r.contains(t));
-    const got = row && bound.adapter.extract(row);
-    if (!got) return;
-
-    const k = key(got.activator, got.reference);
-    selectRow(selectedKey === k ? null : k);
-  }
-
-  function selectRow(k) {
-    selectedKey = k;
-    if (!bound) return;
-    // Painted now rather than on the next frame, so it feels immediate.
-    for (const r of bound.adapter.findRows(bound.container)) markSelectedRow(r, bound.adapter.extract(r));
-  }
-
-  // Tuning is one click, so the outcome has to report itself. The control briefly
-  // carries the result rather than opening a dialog for it.
-  // How the outcome is SHOWN differs between the two controls, so that part is passed
-  // in; what it MEANS does not, so that part lives here once.
-  async function qsyTo(row, spot, report) {
-    scanner.manualTune();
-
-    const check = verifyRow(row, keyOf(spot));
-    if (!check.ok) { report.flash({ cls: 'bad', glyph: '?', message: check.why }); return; }
-
-    const r = await actions.tune(spot, report);
-    // Tuning to a spot means working it, so it becomes the highlighted row - always set,
-    // never toggled, so re-tuning a row already highlighted keeps it. Only once the radio
-    // has actually gone there: a failed QSY leaves whatever the operator was working.
-    if (r?.state === 'tuned') selectRow(key(spot.activator?.toUpperCase(), spot.reference?.toUpperCase()));
-  }
-
-  // === Scan ================================================================
-  //
-  // The control itself is shared with the beta (scanner.js); this supplies the page:
-  // the rendered rows in order, and which one shows a given pair.
-
+  // The scan walks the spots as rendered, top to bottom, whichever view is showing.
   function scanPairsInOrder() {
-    if (!bound) return [];
+    if (!container) return [];
     const out = [];
-    for (const row of bound.adapter.findRows(bound.container)) {
-      const got = bound.adapter.extract(row);
+    for (const row of A.findRows(container)) {
+      const got = A.extract(row);
       if (got) out.push({ activator: got.activator, reference: got.reference });
     }
     return out;
   }
 
   function scanRowFor(pair) {
-    if (!bound) return null;
+    if (!container) return null;
     const want = PHH_SCAN.keyOf(pair);
-    for (const row of bound.adapter.findRows(bound.container)) {
-      const got = bound.adapter.extract(row);
-      if (got && PHH_SCAN.keyOf(got) === want) return row;
-    }
-    return null;
+    return A.findRows(container).find(r => {
+      const got = A.extract(r);
+      return got && PHH_SCAN.keyOf(got) === want;
+    }) || null;
   }
 
   const scanner = self.PHH_SCANNER.create({
-    ask, settings: () => settings, hunted: () => hunted, spots: () => lastSpots,
-    qsyAvailability, pairsInOrder: scanPairsInOrder, findRow: scanRowFor,
-    schedule: () => schedule(), isDead: () => dead
+    ask, settings: () => settings, spots: () => lastSpots,
+    qsyAvailability: actions.qsyAvailability, pairsInOrder: scanPairsInOrder,
+    findRow: scanRowFor, schedule: () => schedule(), isDead: () => dead,
   });
 
+  // --- the controls ------------------------------------------------------------
+
+  function clearAll() {
+    for (const n of document.querySelectorAll('td.phh-cell, .phh-card-cell')) n.remove();
+    for (const n of document.querySelectorAll('.phh-freq')) {
+      n.classList.remove('phh-freq');
+      n.removeAttribute('title');
+    }
+    for (const r of document.querySelectorAll('[data-spot-activator]')) delete r.__phhStamp;
+    for (const n of document.querySelectorAll('.phh-selected')) n.classList.remove('phh-selected');
+    for (const n of document.querySelectorAll('.phh-scanning')) n.classList.remove('phh-scanning');
+  }
+
+  // --- the highlight -------------------------------------------------------------
+
+  function markSelected(row, got) {
+    A.highlightTarget(row).classList.toggle('phh-selected',
+      !!selectedKey && !!got && key(got.activator, got.reference) === selectedKey);
+  }
+
+  function selectKey(k) {
+    selectedKey = k;
+    // Painted now rather than on the next frame, so the click feels immediate.
+    if (container) for (const r of A.findRows(container)) markSelected(r, A.extract(r));
+  }
+
+  // Clicks on anything interactive are left alone: links, buttons, the activator's
+  // statistics menu (role=button), the park chip, our own controls. So is a drag that
+  // selected text.
+  function onSpotClick(ev) {
+    if (dead || !container || ev.button !== 0 || !wanted()) return;
+    const t = ev.target;
+    if (!(t instanceof Element) || !container.contains(t)) return;
+    if (t.closest('a, button, input, select, textarea, label, [role="button"], .phh-cell, .phh-card-cell')) return;
+    if (String(getSelection?.() || '').trim()) return;
+    const row = t.closest('[data-spot-activator]');
+    const got = row && A.extract(row);
+    if (!got) return;
+    const k = key(got.activator, got.reference);
+    selectKey(selectedKey === k ? null : k);
+  }
+
+  function verifyRow(row, want) {
+    const got = A.extract(row);
+    if (!got) return { ok: false, why: 'That spot is no longer readable. Try again from the list.' };
+    if (got.activator !== want.activator || got.reference !== want.reference) {
+      return {
+        ok: false,
+        why: `That spot now shows ${got.activator} at ${got.reference}, not ` +
+             `${want.activator} at ${want.reference}. Nothing was done — try again from the list.`
+      };
+    }
+    return { ok: true };
+  }
+
+  // Keyed on activator + reference, NOT spotId. spotId reflects the most recent spot for
+  // an activation and changes every time anyone re-spots it, so it does not survive
+  // between fetches.
+  function spotForRow(row) {
+    const got = A.extract(row);
+    if (!got) return null;
+    return lastSpots.find(s => s.activator?.toUpperCase() === got.activator
+                            && s.reference?.toUpperCase() === got.reference) || null;
+  }
+
+  async function qsyTo(row, spot, report) {
+    scanner.manualTune();
+    const check = verifyRow(row, keyOf(spot));
+    if (!check.ok) { report.flash({ cls: 'bad', glyph: '?', message: check.why }); return; }
+    const r = await actions.tune(spot, report);
+    // Tuning to a spot means working it: always set, never toggled, and only once the
+    // radio has actually gone there.
+    if (r?.state === 'tuned') selectKey(key(keyOf(spot).activator, keyOf(spot).reference));
+  }
+
+  // Rebuilt wholesale when the spot changes, never patched: a stale control would sit
+  // there looking authoritative while describing a different spot.
+  function annotate(row, spot) {
+    const holder = A.mount(row);
+    let el = holder.querySelector('.phh-badge');
+    if (!el) {
+      el = document.createElement('span');
+      el.className = 'phh-badge';
+      holder.appendChild(el);
+    }
+    el.textContent = '';
+    const band = PHH_BANDS.bandFor(spot.frequency);
+
+    if (settings.enableQsy) {
+      const q = document.createElement('button');
+      const can = actions.qsyAvailability();
+      q.className = 'phh-chip phh-qsy' + (band || !can.ok ? '' : ' phh-warn');
+      q.textContent = 'QSY';
+      q.disabled = !can.ok;
+      q.title = can.ok ? actions.tuneTitle(spot, band) : can.why;
+      q.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        qsyTo(row, spot, actions.buttonReporter(q));
+      });
+      el.append(q);
+    }
+
+    if (settings.enableLogging) {
+      const b = document.createElement('button');
+      const can = actions.logAvailability();
+      b.className = 'phh-chip phh-log';
+      b.textContent = 'LOG';
+      b.disabled = !can.ok;
+      b.title = can.ok ? `Log a contact with ${spot.activator} at ${spot.reference}` : can.why;
+      b.addEventListener('click', ev => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const check = verifyRow(row, keyOf(spot));
+        if (!check.ok) { actions.flashButton(b, 'bad', '?', check.why); return; }
+        actions.openLog(spot, b, {
+          // Logged: this one is done. Only if it is still the highlighted spot - another
+          // may have been picked while the form was open.
+          onLogged(record) {
+            const k = keyOf(record);
+            if (selectedKey === key(k.activator, k.reference)) selectKey(null);
+          }
+        });
+      });
+      el.append(b);
+    }
+  }
+
+  // Tuning by clicking the frequency the site shows: it does not move from row to row,
+  // and it is already what the operator is reading when deciding whether to tune.
+  //
+  // ⚠ This element belongs to the SITE. We never rebuild it, so unlike our controls it is
+  // NOT replaced when the row changes identity - and rows are reused and repopulated
+  // continuously. A handler closing over a spot would therefore go stale silently and
+  // tune to a station the operator never chose. What is captured is the ROW; the
+  // activation is resolved from the feed at the moment of the click. The frequency is
+  // never read from the cell's text either: the feed is the source of truth (DR-5.2).
+  function bindFrequency(row, spot) {
+    const cell = A.frequencyCell(row);
+    if (!cell) return;
+    if (!cell.__phhFreqBound) {
+      cell.__phhFreqBound = true;
+      cell.addEventListener('click', ev => {
+        if (!cell.classList.contains('phh-freq')) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const current = spotForRow(row);
+        if (!current) {
+          actions.cellReporter(cell).flash({ cls: 'bad',
+            message: 'That spot is no longer in the spot list.' });
+          return;
+        }
+        qsyTo(row, current, actions.cellReporter(cell));
+      });
+    }
+    const can = actions.qsyAvailability();
+    cell.classList.toggle('phh-freq', can.ok);
+    if (can.ok) cell.title = actions.tuneTitle(spot, PHH_BANDS.bandFor(spot.frequency));
+    else cell.removeAttribute('title');
+  }
+
+  // --- matching rows to the feed -----------------------------------------------
+
+  function observe() {
+    if (container) observer.observe(container, { childList: true, subtree: true, characterData: true });
+  }
+
+  function pass() {
+    if (dead) return;
+    if (!wanted()) return;
+    if (!container?.isConnected) return;
+    if (!lastSpots.length) return;
+
+    const index = new Map();
+    for (const s of lastSpots) index.set(key(s.activator?.toUpperCase(), s.reference?.toUpperCase()), s);
+
+    observer.disconnect();          // our own insertions would re-trigger it
+    try {
+      for (const row of A.findRows(container)) {
+        const got = A.extract(row);
+        // Before any skip: a re-used element that now shows another spot must lose it.
+        markSelected(row, got);
+        scanner.mark(A.highlightTarget(row), got);
+        if (!got) continue;
+        const spot = index.get(key(got.activator, got.reference));
+        if (!spot) continue;
+
+        A.mount(row);               // re-asserted every pass: the site may move our node
+        bindFrequency(row, spot);
+
+        const stamp = `${got.activator}|${got.reference}|${spot.spotId}:${settingsGen}`;
+        if (row.__phhStamp === stamp) continue;
+        row.__phhStamp = stamp;
+        annotate(row, spot);
+      }
+    } finally {
+      observe();
+    }
+  }
+
   function schedule() {
-    if (pending) return;
+    if (pending || dead) return;
     pending = true;
     requestAnimationFrame(() => { pending = false; pass(); });
   }
 
   async function refresh() {
-    const spots = await requestSpots();
-    if (spots) { lastSpots = spots; schedule(); }
+    const res = await ask({ type: 'spots' });
+    if (!res) return;
+    if (!res.ok) { console.warn('[PHH] spot fetch failed:', res.error); return; }
+    lastSpots = res.spots;
+    schedule();
   }
 
-  // Personal data is fetched separately and never blocks rendering: spots appear as
-  // soon as the feed arrives, and the needed indicators fill in behind them (DR-2.2).
   function requestConnector() {
+    if (!wanted()) return;
     ask({ type: 'connector' }).then(res => {
       if (!res?.ok) return;
       const before = connector.state + (connector.capabilities || []).join();
       connector = res.status;
       const after = connector.state + (connector.capabilities || []).join();
-      // Only redraw when something actually changed - this runs every half minute.
-      if (before !== after) {
-        settingsGen++;
-        scanner.connectorChanged();
-        schedule();
-      }
+      if (before !== after) { settingsGen++; scanner.connectorChanged(); schedule(); }
     });
   }
 
+  // The hunter log. Nothing on this page reads it - the site marks and filters
+  // never-hunted parks itself - but fetching it from here keeps the worker's copy current
+  // for the options page (status, export) while the operator works the list. The worker
+  // reads the site's own token when this one - the cookie copy, which the site lets go
+  // stale - has expired.
   function requestHunted() {
-    // Sent every time rather than cached here: the site renews the token in place, so
-    // reading it fresh is what keeps the session current without a refresh flow.
-    const { token, source } = localToken();
+    const { token, source } = self.PHH_ACTIONS.localToken();
     ask({ type: 'hunted', token, source }).then(res => {
-      if (!res?.ok) return;   // stays unauthenticated; ask() has already reported why
-      const d = res.data;
-      if (d.state === 'ok') {
-        hunted = { state: 'ok', parks: new Set(d.parks), locations: new Set(Object.keys(d.locations)) };
-      } else {
-        hunted = { state: d.state };
-        // Distinguishable causes, so the console says what would actually fix it.
-        const why = {
-          'signed-out': 'no pota.app session token in localStorage - sign in, or reload ' +
-                        'the page if you already are',
-          expired: 'pota.app session expired - reload the page to renew it',
-          error: `could not load your hunter data: ${d.error || ''}`
-        }[d.state];
-        if (why) console.info(`[PHH] ${why}`);
-      }
-      settingsGen++;
-      scanner.render();                     // the new-parks filter depends on this data
-      schedule();
+      if (res?.ok && res.data.state !== 'ok') console.info(`[PHH] no hunter log: ${res.data.state}`);
     });
   }
 
-  // A single self-healing loop.
-  //
-  // The previous version bound once, stopped retrying after 60 s, and on a hash change
-  // cleared the binding with only one retry left. Navigating to a park and back after
-  // that first minute therefore killed the extension silently until a full page reload.
-  // Now every tick re-checks, forever, so no navigation sequence can strand it.
+  // Self-healing: the site routes without reloading, and #main-content's content is
+  // replaced wholesale when it does, so the binding is re-checked every tick.
   function heartbeat() {
     if (dead) return;
-    // Catches the case where the extension is reloaded while nothing is in flight,
-    // so no message error would otherwise surface it.
     if (!contextAlive()) { shutdown('extension was reloaded'); return; }
-    if (!ensureBound()) return;
-    const now = Date.now();
-    if (now - lastRefresh >= REFRESH_MS) {
-      lastRefresh = now;
-      refresh();
+    if (!wanted()) return;
+
+    const c = A.findContainer();
+    if (c !== container) {
+      observer.disconnect();
+      container = c;
+      observe();
+      schedule();
     }
+    const now = Date.now();
+    if (now - lastRefresh >= REFRESH_MS) { lastRefresh = now; refresh(); }
   }
 
-  document.addEventListener('click', onRowClick);
+  function applySettings(s) {
+    const was = wanted();
+    settings = s;
+    settingsGen++;
+    scanner.apply();
+    if (!wanted()) { clearAll(); return; }
+    if (!was) { connector = { state: 'unknown' }; requestConnector(); lastRefresh = 0; heartbeat(); }
+    schedule();
+  }
 
-  addEventListener('hashchange', () => {
-    if (!onSpotsPage()) unbind('left spots page');
-    heartbeat();                   // rebind at once if possible, else on the next tick
-  });
-
-  // The worker asks for the token when a request originates somewhere with no access
-  // to the page - the options page pressing Refresh, for instance.
+  // The worker asks an open tab for the token when a request starts somewhere with no
+  // access to the page - the options page, for instance. Either site's tab can answer.
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type !== 'getToken') return false;
-    if (dead) { sendResponse({ token: null, source: null }); return true; }
-    sendResponse(localToken());
+    sendResponse(dead ? { token: null, source: null } : self.PHH_ACTIONS.localToken());
     return true;
   });
 
-  // Preferences take effect on any open spot list without a reload (FR-9.1).
-  self.PHH_SETTINGS.load().then(s => { settings = s; settingsGen++; scanner.apply(); schedule(); });
-  self.PHH_SETTINGS.onChange(s => { settings = s; settingsGen++; scanner.apply(); schedule(); });
+  observer = new MutationObserver(schedule);
+  document.addEventListener('click', onSpotClick);
+
+  self.PHH_SETTINGS.load().then(applySettings);
+  self.PHH_SETTINGS.onChange(applySettings);
 
   requestConnector();
-  // Half a minute: a connector can be stopped or restarted at any time, and the check
-  // is a request to localhost.
   timers.push(setInterval(requestConnector, 30_000));
-
   requestHunted();
-  // Retried periodically: the session may begin, expire, or renew while the page is
-  // open, and the worker's own cache means this is cheap.
   timers.push(setInterval(requestHunted, 5 * 60_000));
-
   timers.push(setInterval(heartbeat, HEARTBEAT_MS));
   heartbeat();
 
-  self.PHH_STATS = snapshot;
-  publishStats();
-  console.log(
-    '[PHH] loaded. Stats: PHH_STATS() in the extension console context, or from any ' +
-    'context: JSON.parse(document.documentElement.dataset.phhStats)'
-  );
+  console.log('[PHH] loaded: QSY, LOG, the row highlight and the scan.');
 })();

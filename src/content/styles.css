@@ -1,6 +1,5 @@
-/* Indicators must be distinguishable at a glance AND without relying on colour
-   alone (FR-2.7), so each chip carries a distinct weight, border or style as well
-   as a hue, and every one has an explanatory tooltip. */
+/* Controls must be distinguishable without relying on colour alone (FR-2.7), so each
+   state carries a distinct weight, border or style as well as a hue, and a tooltip. */
 
 /* Our own table cell. Every cell the site renders is no-wrap, and the park cell is
    additionally fixed-width with an ellipsis, so there is no existing column with room
@@ -21,10 +20,6 @@ td.phh-cell {
   vertical-align: middle;
 }
 
-/* In a card the badge follows the park link inline and needs separating; in its own
-   table cell it does not. */
-.v-card .phh-badge { margin-left: 6px; }
-
 .phh-chip {
   display: inline-block;
   /* These are labels, not prose. Without this they inherit the text I-beam, because a
@@ -42,78 +37,18 @@ td.phh-cell {
   opacity: .85;
 }
 
-/* The needed indicators are the reason to scan the list at all, so they are the
-   loudest thing on the row - filled rather than outlined, which reads as different
-   from every other chip without depending on colour. */
-.phh-need {
-  font-weight: 700;
-  letter-spacing: .02em;
-  border-color: transparent;
-  background: #1b5e20;
-  color: #fff;
-  opacity: 1;
-}
-.phh-need-loc { background: #4a148c; }
-@media (prefers-color-scheme: dark) {
-  .phh-need { background: #a5d6a7; color: #05320a; }
-  .phh-need-loc { background: #d8b6f5; color: #2b0a45; }
-}
-
-/* Band is the most-scanned value, so it is the most solid thing on the row. */
-.phh-band { font-weight: 700; border-width: 2px; }
-
-/* A frequency in no amateur allocation - almost always MHz typed where kHz was
-   expected. Marked by shape (dashed) as well as colour, since colour alone is not
-   allowed to carry meaning. */
-.phh-band.phh-warn {
-  border-style: dashed;
-  font-weight: 700;
-  color: #b3261e;
-}
-@media (prefers-color-scheme: dark) { .phh-band.phh-warn { color: #f2b8b5; } }
-
-.phh-life { opacity: .7; }
-/* About to drop off the list: underlined as well as emphasised. */
-.phh-fading { text-decoration: underline dotted; opacity: 1; font-weight: 600; }
-
-.phh-src { opacity: .7; text-transform: lowercase; }
-.phh-src-self { font-weight: 700; opacity: .95; }   /* the activator's own word */
-.phh-src-auto { font-style: italic; }               /* machine-generated */
-
-.phh-rbn { opacity: .75; }
-
-/* --- chips that do something on a click -----------------------------------
-   QSY and LOG run a function; QRZ, RBN and PSK Reporter open a page. That difference
-   is real in the code and invisible on screen: they sit in one row, drawn the same,
-   and all of them act when clicked. Giving them different hover behaviour would signal
-   a distinction the user has no reason to care about.
-   They stay <a> elements underneath, so middle-click and cmd-click still open a tab -
-   the semantics are worth keeping even though the appearance is not. */
+/* --- chips that do something on a click ----------------------------------- */
 button.phh-log,
-button.phh-qsy,
-.phh-link {
+button.phh-qsy {
   cursor: pointer;
   font-weight: 700;
   opacity: .85;
   text-decoration: none;
 }
 button.phh-log:hover,
-button.phh-qsy:hover:not(:disabled),
-.phh-link:hover {
+button.phh-qsy:hover:not(:disabled) {
   background: rgba(127, 127, 127, .22);
   opacity: 1;
-}
-
-/* The activator's own words. Given room to read, but capped so one talkative
-   operator cannot reflow the table. */
-.phh-comment {
-  font-size: 11px;
-  font-style: italic;
-  opacity: .8;
-  max-width: 22ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* --- log button and panel ------------------------------------------------- */
@@ -300,7 +235,7 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
   opacity: .5;
   cursor: not-allowed;
 }
-/* Same flash vocabulary as the row chips. */
+/* Same flash vocabulary as the QSY and LOG chips. */
 .phh-antbar-btn.phh-flash-ok  { background: #1b5e20 !important; color: #fff !important; }
 .phh-antbar-btn.phh-flash-bad { background: #b3261e !important; color: #fff !important; }
 
@@ -359,8 +294,6 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
   min-width: 44px;
   text-align: center;
 }
-.phh-scan-filter { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-.phh-scan-filter input { margin: 0; }
 .phh-scan-msg {
   opacity: .75;
   max-width: 220px;
@@ -412,7 +345,7 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
   .phh-selected.phh-scanning { box-shadow: inset 4px 0 0 0 #1b5e20, inset 0 0 0 2px #64b5f6 !important; }
 }
 
-/* next.pota.app card view: our controls sit in a strip at the foot of the card. */
+/* Card view: our controls sit in a strip at the foot of the card. */
 .phh-card-cell {
   padding: 4px 16px 10px;
 }

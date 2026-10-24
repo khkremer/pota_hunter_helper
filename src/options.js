@@ -165,8 +165,7 @@
 
   // --- hunted data status and manual refresh (DR-3.3) ------------------------
   //
-  // Needed for more than convenience: cached for twelve hours, the indicators would
-  // otherwise keep calling a park "new" for the rest of the day after you work it.
+  // Cached for twelve hours, so this is the way to bring the copy up to date sooner.
 
   const statusEl = document.getElementById('hunted_status');
   const refreshEl = document.getElementById('hunted_refresh');
