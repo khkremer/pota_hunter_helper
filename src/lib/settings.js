@@ -19,6 +19,11 @@
     // another PKTUSB or DATA-U, and CW may need CWR depending on sideband (FR-4.2).
     qsyCwMode: 'CW',
     qsyDataMode: 'USB',
+    // With more than one radio on the connector: the id of the one QSY, the frequency
+    // click and the scan tune (empty = the connector's first), and each radio's own
+    // mode names as { id: { cw, data } }, an empty name meaning the shared one above.
+    activeRadio: '',
+    radioModes: {},
     proxyProto: 'http',
     proxyHost: 'localhost',
     proxyPort: '8073',
@@ -36,6 +41,8 @@
     myGrid: '',
     // Remembered between contacts, since it rarely changes within a session (FR-5.4).
     lastTxPower: '',
+    // The same, per radio id, since a QRP rig and a 100 W one want different values.
+    radioTxPower: {},
 
     // Antenna switch, driven through a Node-RED flow that exposes GET /antenna_status
     // and POST /select_antenna. Off until configured, like the connector, and Chrome

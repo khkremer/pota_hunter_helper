@@ -73,6 +73,11 @@ The frequency itself does the same thing. It is in the same place on every row, 
 what you are reading when you decide to tune, so it is the faster target once you're
 working down the list.
 
+**Two or more radios.** If your connector has more than one radio, a small **RIG** panel
+on the spot list picks which one `QSY`, the frequency and the scan tune. Each radio can
+have its own CW and data mode names in the options, the log form remembers transmit power
+per radio, and a logged contact records the radio as ADIF `MY_RIG`.
+
 ## Re-spotting
 
 The log form can also re-spot the activation — **using the frequency and mode you

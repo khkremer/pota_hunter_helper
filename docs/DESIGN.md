@@ -168,6 +168,24 @@ while it is down — struck through, with the reason in the tooltip — rather t
 looking available and failing when pressed. `QSY` is disabled independently when a
 connector is up but reports no radio, which is a normal configuration.
 
+**More than one radio.** The connector owns the list: `/health` names its radios, and a
+QSY may carry a `radio` id (its first is the default). The extension owns the choice -
+`activeRadio`, set from the RIG panel and read by the worker for every tune, whether from
+the chip, the frequency or the scan. One active radio rather than a QSY button per radio:
+the rows stay as they were, and the frequency click and the scan, which have no room for a
+choice, follow the same selection.
+
+What only the operator knows is kept per radio: the mode names (`radioModes`, each name
+falling back to the shared one when empty, since rigs disagree) and the last transmit power
+(`radioTxPower` - a QRP rig and a 100 W one). A contact records the selected radio's name as
+ADIF `MY_RIG`, sent in `fields`, which needed no change to the API.
+
+The worker re-checks the connector before a tune when its cached status is not good. A
+QSY without a radio id tunes the connector's default, so a stale "unreachable" with the
+connector in fact back would otherwise send the spot to the wrong rig. A connector from
+before multi-radio support lists no radios; it is treated as one unnamed radio, sent no
+id, and recorded no `MY_RIG`.
+
 **Compatibility lives in the connector, not here.** It may serve older routes for other
 clients; this extension speaks only v1, which halves what has to be tested.
 
@@ -505,6 +523,7 @@ src/lib/spotinfo.js        the base callsign, for the activator-name lookup
 src/lib/hunted.js          projecting the hunter log before it is cached
 src/lib/logqso.js          building and interpreting a log submission
 src/lib/qsy.js             POTA mode -> radio mode, and the tune request
+src/lib/radios.js          which radio is selected; its mode names, power and MY_RIG
 src/lib/connector.js       speaking the local connector's v1 API
 src/lib/spot.js            building and reading a re-spot
 src/lib/csv.js             RFC 4180 output
@@ -520,6 +539,7 @@ src/content/main.js        matching spots to the feed, the controls, the highlig
 src/content/logpanel.js    the log-a-contact form
 src/content/floatpanel.js  draggable position-remembered panel, shared
 src/content/antennabar.js  the floating antenna-switch control
+src/content/rigbar.js      the floating radio selector, shown with two or more radios
 src/content/styles.css
 src/options.html/.js       preferences
 ```

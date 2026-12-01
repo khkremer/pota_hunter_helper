@@ -9,7 +9,8 @@
 
 importScripts('lib/jwt.js', 'lib/hunted.js', 'lib/settings.js', 'lib/bands.js',
               'lib/parks.js', 'lib/spotinfo.js', 'lib/logqso.js', 'lib/qsy.js', 'lib/csv.js',
-              'lib/proxy.js', 'lib/connector.js', 'lib/spot.js', 'lib/antenna.js');
+              'lib/proxy.js', 'lib/radios.js', 'lib/connector.js', 'lib/spot.js',
+              'lib/antenna.js');
 
 const SPOTS_URL = 'https://api.pota.app/v1/spots';
 const HUNTED_PARKS_URL = 'https://api.pota.app/user/stats/hunter/park';
@@ -251,21 +252,33 @@ async function getHunted({ force = false, token = null, source = null, tabId = n
 const callProxy = (url, interpret, body) =>
   self.PHH_PROXY.callProxy(url, interpret, undefined, body);
 
+// The radio QSY tunes, and a contact is recorded as made on.
+//
+// Read from a fresh connector status when the cached one is not good. Sending a QSY with
+// no radio id makes the connector tune its default, so a stale "unreachable" here, with
+// the connector in fact back up, would quietly send the spot to the wrong rig.
+async function currentRadio(settings) {
+  let status = await checkConnector();
+  if (status.state !== 'ok') status = await checkConnector({ force: true });
+  return self.PHH_RADIOS.selected(settings, status);
+}
+
 async function logQso(msg) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableLogging) return { state: 'disabled' };
 
-  const built = self.PHH_CONNECTOR.buildQso(msg.spot, msg.input, settings);
+  const radio = await currentRadio(settings);
+  const built = self.PHH_CONNECTOR.buildQso(msg.spot, msg.input, settings, new Date(), radio);
   // Nothing is sent if the record does not survive validation: a wrong contact is a
   // permanent entry in an awards submission (FR-5.10).
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
   const result = await callProxy(built.url, self.PHH_CONNECTOR.interpretQso, built.body);
   if (result.state === 'unreachable' || result.state === 'too-old') checkConnector({ force: true });
-  // Remember the power for the next contact, but only once one has actually been made.
-  if (result.state === 'logged' && String(msg.input.txPower || '').trim()) {
-    await self.PHH_SETTINGS.save({ lastTxPower: String(msg.input.txPower).trim() });
-  }
+  // Remember the power for the next contact on this radio, but only once one has
+  // actually been made.
+  const patch = self.PHH_RADIOS.txPowerPatch(settings, radio, msg.input.txPower);
+  if (result.state === 'logged' && patch) await self.PHH_SETTINGS.save(patch);
   return result;
 }
 
@@ -273,14 +286,15 @@ async function qsy(msg) {
   const settings = await self.PHH_SETTINGS.load();
   if (!settings.enableQsy) return { state: 'disabled' };
 
-  const built = self.PHH_CONNECTOR.buildQsy(msg.spot, settings);
+  const built = self.PHH_CONNECTOR.buildQsy(msg.spot, settings, await currentRadio(settings));
   if (built.problems) return { state: 'invalid', problems: built.problems };
 
   const result = await callProxy(built.url, self.PHH_CONNECTOR.interpretQsy, built.body);
   if (result.state === 'unreachable' || result.state === 'too-old') checkConnector({ force: true });
   // Echo what was actually asked for, so a wrong outcome can be traced to the request
   // rather than guessed at.
-  return { hz: built.body.frequencyHz, mode: built.body.mode, band: built.band, ...result };
+  return { hz: built.body.frequencyHz, mode: built.body.mode, band: built.band,
+           radioName: built.radioName, ...result };
 }
 
 // Asks the connector what it is and what it can do, so a version mismatch reports
