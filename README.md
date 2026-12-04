@@ -1,45 +1,32 @@
 # POTA Hunter Helper
 
-A Chrome extension for [POTA.app](https://pota.app) that shows, at a glance, which spots
-are worth chasing — and then tunes your radio to one and logs the contact.
+A Chrome extension for [POTA.app](https://pota.app) that tunes your radio to a spot, logs
+the contact, re-spots it, scans down the list, and switches your antenna.
 
 This is an independent implementation. It is not derived from, affiliated with, or a
 continuation of any earlier POTA browser extension.
 
-## What it shows
+## What it adds
 
-Each spot gains a row of chips. Every one can be switched off individually.
+pota.app already shows most of what a hunter wants at a glance: parks you have never
+hunted, the activator's own comment, regions, and it hides a spot once you re-spot it.
+The extension adds what it lacks, in all three views of the spot list (table, list and
+cards):
 
-| Chip | Meaning |
+| Control | What it does |
 |---|---|
-| `NEW PARK` | Not in your hunter log. |
-| `NEW US-AZ` | A state, province or region you have never hunted. A park spanning several regions is flagged if **any** of them is new to you. |
-| `20M` | Band, derived from the spotted frequency. |
-| `?` | The frequency falls in no amateur band — almost always MHz typed where kHz was expected. |
-| `12m` | Minutes before the activation drops off the list. Underlined when under five. |
-| `self` `hunter` `auto` | Who spotted it: the activator, another operator, or automation. |
-| `23dB 22wpm` | Signal strength and code speed, from Reverse Beacon reports. |
-| *comment* | The activator's own most recent words — `QRT`, `3-fer: US-1585 US-4567`, `QSY 20m`. |
-| `QSY` | Tunes your radio to the spot — or click the frequency itself, which stays put while the chips before it come and go. |
-| `LOG` | Logs the contact. |
-| `QRZ` `RBN` `PSK` | Look the activator up. |
+| `QSY` | Tunes your radio to the spot — or click the frequency itself, which stays in the same place on every row. |
+| `LOG` | Logs the contact, and optionally re-spots it. |
+| Row highlight | Click a spot to highlight it while you work it; tuning to it with `QSY` highlights it too. It follows the activation as the list re-sorts, and clears when you click it again or log the contact. |
+| Scan | A floating panel that steps the radio down the list. |
+| Antenna switch | A floating panel for a Node-RED antenna switch. |
 
 Preferences take effect immediately, without reloading the page.
 
-Click a spot's row to highlight it while you work it — tuning to it with `QSY` (or the
-frequency) highlights it too. The highlight follows the activation as the list re-sorts,
-and clears when you click the row again or log the contact.
-
-## next.pota.app (beta)
-
-pota.app's rewrite, in beta at <https://next.pota.app>, already shows much of what this
-extension adds — never-hunted parks, the activator's comment, regions, hiding a spot once
-re-spotted. There the extension adds only `QSY` (or click the frequency), `LOG`, the
-row highlight, the scan and the antenna switch, in all three of its views (table, list
-and cards), using the same options, connector and Node-RED address. The scan steps down
-the spots in whichever view is showing; to scan only parks you still need, use the
-site's own **Filter & Sort → Need/ATNO → Hunt Needed** (the panel's "new parks" box is
-pota.app only).
+Before 2026-10, pota.app was a different site, and the extension also annotated each spot
+with chips — new park, new region, band, time remaining, who spotted it, RBN signal
+strength, lookup links. The new site covers most of that itself, so those were retired
+with the old site; they remain in the git history (version 0.6.0 and earlier).
 
 ## Install
 
@@ -52,14 +39,12 @@ Preferences are at `chrome://extensions` → **Details** → **Extension options
 ## Signing in
 
 There is nothing to enter. The extension reads the session pota.app already holds when
-you are signed in, and uses it to fetch which parks and regions you have worked. The
-token is never stored, transmitted anywhere, or logged.
+you are signed in, and uses it to re-spot and to fetch your hunter data (which parks and
+regions you have worked, and the log export). The token is never stored, sent anywhere
+but the POTA API, or logged.
 
-Signed out, the `NEW PARK` and `NEW US-XX` chips simply do not appear. Everything else
-keeps working — spot, park and region information is public.
-
-Your hunted data is cached for twelve hours. After working a new park, press **Refresh now**
-in the options, or the indicators will lag behind your log for the rest of the day.
+Signed out, `QSY`, `LOG` and the scan keep working — the spot list is public — but
+re-spotting does not.
 
 ## Logging and rig control
 
@@ -84,10 +69,9 @@ profile, so you can address them when you reply.
 CW and the data modes are configurable, since rigs disagree on names: one wants `USB` for
 FT8, another `PKTUSB` or `DATA-U`, and CW may need `CWR`.
 
-The frequency cell itself does the same thing. The chip's position drifts row to row —
-it comes after whichever of `NEW PARK`, the region chip and the RBN detail chip happen to
-be present — so the frequency, which never moves, is the faster target once you're
-working down the list rather than clicking one spot.
+The frequency itself does the same thing. It is in the same place on every row, and it is
+what you are reading when you decide to tune, so it is the faster target once you're
+working down the list.
 
 ## Re-spotting
 
@@ -105,7 +89,7 @@ website, and the same activation will not be spotted twice within a few minutes.
 
 ## Antenna switch
 
-A floating control on pota.app for a [Node-RED](https://nodered.org) flow that drives an
+A floating control on the spot list for a [Node-RED](https://nodered.org) flow that drives an
 antenna switch — it reads `GET /antenna_status` and sets `POST /select_antenna`. Four
 buttons: `All Off` and one per position, labelled and polled at an interval you set. One
 position is on at a time. It sits bottom-right by default; drag the `ANT` handle to move
@@ -124,9 +108,12 @@ and loops at the end. It needs rig control (QSY) switched on.
 
 **Start / Stop**, **Pause / Resume**, and **◀** which pauses and steps back one (wrapping
 to the end from the first spot), so you can go back to a station you were too slow to
-work. A **New parks** toggle scans only references not in your hunter log. Dwell time is
-configurable, 2–60 seconds. The row currently being tuned is marked in the list and
-scrolled into view.
+work. Dwell time is configurable, 2–60 seconds. The spot currently being tuned is marked
+in the list and scrolled into view.
+
+The scan follows the list as pota.app shows it, in whichever view, so pota.app's own
+filters decide what is scanned: to scan only parks you still need, set **Filter & Sort →
+Need/ATNO → Hunt Needed**.
 
 Scanning stops stepping the moment you tune something yourself, or if the connector goes
 away. It scans in the list's current on-screen order and re-reads the list each lap, so
@@ -146,16 +133,20 @@ itself, so they are not duplicated here.
 - No telemetry, no analytics, nothing reported to the author.
 - Requests go to `pota.app` and its API, and — only if you turn on logging, rig control
   or the antenna switch — to the connector or Node-RED address you configure. Nowhere else.
-- Permissions: `storage`, plus the two POTA origins. The connector and Node-RED addresses
-  are optional permissions, each requested when you enable a feature that needs it.
+- Permissions: `storage` and `scripting`, plus the POTA origins — `pota.app`, its API,
+  and `next.pota.app`, where pota.app previews its next version (the extension runs on
+  both). `scripting` is how it reads your current session from pota.app's own page and
+  hides a spot you re-spotted, the way the site's own form does. The connector and
+  Node-RED addresses are optional permissions, each requested when you enable a feature
+  that needs it.
 
 ## Roadmap
 
-Working today: the indicators, lookup links, logging single contacts, rig control, the
-antenna switch, scanning the list, and the log export.
+Working today: logging single contacts, re-spotting, rig control, the row highlight,
+scanning the list, the antenna switch, and the log export.
 
-Still to come: filtering the list to new parks only, park-to-park and multi-operator
-logging, custom log fields, an award progress panel, and rotator control.
+Still to come: park-to-park and multi-operator logging, custom log fields, an award
+progress panel, and rotator control.
 
 ## Documentation
 
@@ -169,7 +160,7 @@ logging, custom log fields, an award progress panel, and rotator control.
 [MIT](LICENSE) — use it, change it, redistribute it, keep the copyright notice.
 
 The `src/lib/` modules are deliberately DOM-free and reusable on their own: the band
-table, the POTA-mode-to-radio-mode mapping, the callsign and region parsing. Lifting any
+table, the POTA-mode-to-radio-mode mapping, the connector and spot request builders. Lifting any
 of them into other amateur radio software is expressly fine.
 
 ## Credits

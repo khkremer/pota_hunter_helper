@@ -8,26 +8,26 @@ node test/run.js
 
 No dependencies, no build step.
 
-Everything under `src/lib/` is DOM-free and tested directly. The layout adapters run
-against markup captured from the live site through a minimal DOM shim in `test/dom.js` —
-just enough of `querySelector`, `textContent`, `.cells`, `contains` and `createElement`
-to run the adapters unmodified, plus the handful of selector forms they use.
+Everything under `src/lib/` is DOM-free and tested directly. The page adapter runs against
+markup captured from the live site through a minimal DOM shim in `test/dom.js` — just
+enough of `querySelector`, `textContent`, `.cells`, `contains`, `closest` and
+`createElement` to run it unmodified, plus the handful of selector forms it uses. The scan
+control is driven through its own panel buttons against stand-in elements.
 
 The adapter tests are the ones that earn their keep: a change to pota.app's page structure
-fails a test run rather than silently emptying every annotation.
+fails a test run rather than silently leaving the spot list without controls.
 
 ## Fixtures
 
-`test/fixtures/` holds markup trimmed from real page captures, keeping the cases that have
-actually caused bugs:
+`test/fixtures/spots-{list,table,cards}.html` hold the spot list's three views, trimmed
+from captures of the live page (taken on the next.pota.app beta of today's site): two
+spots each, one a compound callsign (`K4SWL/P`), with the navigation drawer's
+`/park/new` link left outside `#main-content` so it must never be taken for a spot.
 
-- compound callsigns (`F4NBH/P`, and `LA/PA2WLE/P` in the log)
-- RBN-sourced spots
-- a `.v-card` that is **not** a spot, placed outside the grid
-- a header row with no park link
+Synthetic cases cover what captured markup cannot: a spot with no park reference, one with
+an empty activator, and a page with no spot list at all.
 
-Synthetic cases cover what captured markup cannot, being uniformly well-formed: lowercase
-input, a malformed park link, and a missing activator cell.
+The previous site's fixtures and adapter tests are in the git history (0.6.0 and earlier).
 
 Full-page captures are useful when the site changes and are ignored by git — `tmp/` is
 where they go.
@@ -37,9 +37,9 @@ where they go.
 A suite that cannot fail is worth nothing, so each guard is broken deliberately and the
 run confirmed to fail. This has repeatedly found gaps that a green run did not:
 
-- **Three survived the first adapter suite.** The park-link filter turned out to be nearly
-  equivalent — `extract()` already rejects cards without a link — so the test was rewritten
-  to assert the *container* rather than the extracted values. Case normalisation was
+- **Three survived the first adapter suite** (the previous site's). The park-link filter
+  turned out to be nearly equivalent — `extract()` already rejected cards without a link —
+  so the test was rewritten to assert the *container* rather than the extracted values. Case normalisation was
   invisible because every captured value is already uppercase. The missing-reference guard
   was unreachable while every fixture href was well-formed.
 - **The CSV column rule survived** because `columnsOf` was tested directly while `toCsv`
@@ -55,7 +55,7 @@ would still pass the suite — which is exactly how a successful tune came to be
 a failure. The protection for that class of defect is the API shape (a required argument
 that throws when omitted), not the tests.
 
-The same applies to anything visual. Clipped chips, a wrong cursor, a hover state that
+The same applies to anything visual. Clipped controls, a wrong cursor, a hover state that
 made a control vanish — none were caught by any test, because they only exist in a
 rendered browser.
 
@@ -81,8 +81,8 @@ The parse section now walks all of `src/`. It promises nothing about behaviour; 
 each file can be parsed at all, which is the failure that hides best in an untested file.
 
 **The frequency cell is located here, but never clicked here.** The adapter tests pin
-which cell it is, against both captured layouts, and were checked by mutation — an
-off-by-one in the column, or a card matcher loosened to "any number", both fail. That
+which cell it is, against all three captured views — by header text in the two table
+views, whose column orders differ, and by the "kHz" line in the cards. That
 matters because picking the *wrong* cell fails silently: it would just offer to tune from
 whatever that column happens to hold. What no test here covers is the click itself, the
 cursor and hover states, the flash, or the handler re-deriving the activation after a row
@@ -105,15 +105,16 @@ prompt. Those need Node-RED reachable and the live page. The POST reply not bein
 new state is a fact about that flow, encoded in `interpretSelect` returning only
 `{state:'sent'}`; a test cannot prove the relay had not switched yet.
 
-**The scan is tested as pure arithmetic only.** `src/lib/scan.js` is fully covered:
-queue building from display-order pairs (normalise, dedupe, drop junk), the new-parks
-filter (including that it yields nothing rather than everything when signed out), the
+**The scan is tested as arithmetic and through its panel.** `src/lib/scan.js` is fully
+covered: queue building from display-order pairs (normalise, dedupe, drop junk), the
 cursor wrapping both ways, resolving a pair against a live feed, what counts as tunable
 (gone, no mode, no frequency), and `seek()` walking past untunable entries and wrapping.
-What no test here exercises is the controller in `main.js` — the dwell timer, the
-`scrollIntoView`, the `phh-scanning` marker being re-asserted in `pass()`, pause on a
-manual QSY, the lap-boundary re-snapshot, or the panel. Those need the live site and a
-running connector. The soak-test counters do not cover the marker; watch it by eye.
+`src/content/scanner.js` is driven through its buttons: Start tunes the top spot and
+marks it, a manual tune pauses, Back wraps and skips an untunable spot, losing the
+connector pauses with the reason shown, Stop clears the marker. What no test here
+exercises is the dwell timer running for real, `scrollIntoView`, the marker being
+re-asserted by `main.js`'s pass on the live page, or the lap-boundary re-snapshot. Those
+need the live site and a running connector.
 
 **The activator-name lookup is not covered.** `fetch` is stubbed, so the worker's call
 to `stats/user/{call}`, its 404-caching, and the compound-call base reduction are only
@@ -153,66 +154,49 @@ how the feed is fetched or cached.
 
 ## Diagnostics
 
-Content scripts run in an isolated world, so `PHH_STATS` is **not** visible from the
-console's default `top` context. Either switch the console's context dropdown to **POTA
-Hunter Helper**, or read the copy mirrored onto the DOM, which works anywhere:
+The extension's content script logs `[PHH] loaded: QSY, LOG, the row highlight and the
+scan.` in the page console when it starts, and `[PHH] stopped: …` if it shuts down.
+Content scripts run in an isolated world, so their variables are visible only after
+switching the console's context dropdown to **POTA Hunter Helper**.
 
-```js
-JSON.parse(document.documentElement.dataset.phhStats)
-// { passes, deferred, annotated, skipped, unmatched, mismatched, spots, layout }
-```
-
-**The counters are cumulative row-visits, not current state.** Every pass visits every row
-and increments exactly one of `annotated` / `skipped` / `unmatched`, so all three grow
-without bound. Read them as ratios:
-
-- **`mismatched` — absolute, must be 0.** Anything else means a matched feed record
-  disagreed with the callsign its row displays: the matching rule is wrong. Offending
-  row/spot pairs are logged as console errors.
-- **`annotated + skipped + unmatched` divided by `passes`** should equal the row count,
-  confirming every row was accounted for on every pass.
-- **`unmatched` as a fraction of that total** should be a few percent. The worker caches
-  the feed for 20 s and the content script refreshes every 30 s, so our view can trail the
-  page by ~50 s and freshly rendered spots land here legitimately. A large fraction means
-  extraction is failing, not staleness.
-- **`skipped / annotated`** well above 1 means the identity stamp is suppressing redundant
-  work.
-- **`deferred`** counts passes that ran before the feed arrived. A handful at start-up is
-  normal.
-- **`layout`** is `"table"`, `"card"`, or `null` when unbound. A `null` with counters that
-  have stopped advancing means the extension is not attached.
-
-For the instantaneous picture instead of cumulative totals:
+For the instantaneous picture — how many spots are on the page, and how many carry our
+controls:
 
 ```js
 (() => {
-  const rows = [...document.querySelectorAll('.v-data-table__wrapper tbody tr')];
-  const badged = rows.filter(r => r.querySelector('.phh-badge')).length;
-  console.log(`rows ${rows.length} | badged ${badged} | unbadged ${rows.length - badged}`);
+  const spots = [...document.querySelectorAll('#main-content [data-spot-activator]')];
+  const withControls = spots.filter(s => s.querySelector('.phh-badge')).length;
+  console.log(`spots ${spots.length} | with controls ${withControls}`);
 })()
 ```
 
+`withControls` falls short of `spots` by the few spots the page shows before the
+extension's copy of the feed has them (it refreshes every 30 s), plus any with QSY and LOG
+both switched off. A large gap means extraction is failing: check the adapter against a
+fresh capture.
+
 ## Soak testing
 
-The matching rule is the assumption everything rests on, so it is worth re-running after
-any change to the adapters or the pass loop: leave the spot list open for twenty minutes,
-doing nothing, then read the counters.
+The matching rule is the assumption everything rests on, so it is worth re-checking after
+any change to the adapter or the pass loop: leave the spot list open for twenty minutes,
+doing nothing, then check that every spot's controls still act on the spot they sit on
+(the log form's title names the activation).
 
-First soak, tabular layout on a live list: **13,970 row-matches, `mismatched: 0`**, 90.7
-rows per pass against 89 feed records, 1.2% unmatched, 51× skip ratio.
-
-That run also exposed a defect no amount of code reading would have: the extension bound
-to the layout once and never re-checked, so crossing a responsive breakpoint left it
-permanently unbound and silent.
+The first soak, on the previous site's table, counted **13,970 row-matches with no
+mismatch**, 90.7 rows per pass against 89 feed records, 1.2% unmatched. It also exposed a
+defect no amount of code reading would have: the extension bound to the layout once and
+never re-checked, so crossing a responsive breakpoint left it permanently unbound and
+silent. The binding has been re-checked every second since. (The counters that soak used
+were part of the previous site's script and went with it.)
 
 ## If something looks wrong
 
 | Symptom | Likely cause |
 |---|---|
 | `[PHH] stopped: extension was reloaded` | Expected. Reload the page to re-inject. |
-| No chips at all, `layout: null` | The markup was not recognised — check the adapters against a fresh capture. |
-| `NEW PARK` missing while signed in | Look for a `[PHH]` line in the page console; signed-out, expired and failed are reported separately. |
-| Indicators stale after working a park | Twelve-hour cache. Press **Refresh now** in the options. |
+| No controls on any spot | The markup was not recognised — check the adapter against a fresh capture. Or QSY and LOG are both off in the options. |
+| Re-spot says the session expired | Look for a `[PHH]` line in the page console; signed-out, expired and failed are reported separately. |
+| A floating panel is missing | It may be under the site's top bar: dragged positions are remembered. See `phhScanPanelPosNext` / `phhAntennaBarPosNext` in `chrome.storage.local`. |
 | A connector action fails | The message distinguishes "not running" from "answered with an error". The latter carries the program's own text. |
 | Antenna control struck through | Node-RED unreachable at the configured address, or the feature's host permission was not granted — re-toggle it in the options. |
 | Antenna buttons live but the control is marked | Node-RED answered but the switch reported `ok:false` — the serial device is not responding. |

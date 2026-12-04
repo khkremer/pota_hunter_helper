@@ -10,7 +10,7 @@ The site reuses row elements and mutates their content in place. A row that show
 activation moments ago may now show another — no element replaced, no user action, since
 the list sorts by most-recent spot and re-spots arrive continuously.
 
-**So the presence of an annotation never proves it is still correct.**
+**So the presence of one of our controls never proves it is still correct.**
 
 Three consequences run through the whole codebase:
 
@@ -21,8 +21,8 @@ Three consequences run through the whole codebase:
   user-entered and drifts by ±100 Hz on spots re-posted by the Reverse Beacon Network, so
   it cannot carry structural weight.
 
-A stamped spot id — not the presence of a badge — is the only safe test for "has this row
-already been handled?".
+A stamped spot id — not the presence of our controls — is the only safe test for "has
+this row already been handled?".
 
 ## Two keys, two jobs
 
@@ -47,47 +47,48 @@ exists to prevent, made anyway.
 
 ## Layout
 
-Both of the site's layouts are handled by adapters in `src/content/adapters.js`, the only
-module that knows anything about page markup. An adapter yields just
-`{ activator, reference }` per row, plus where annotations may be mounted; every other
-field comes from the feed.
+`src/content/adapters.js` is the only module that knows anything about page markup. It
+yields just `{ activator, reference }` per spot, plus where the frequency is shown and
+where our controls may be mounted; every other field comes from the feed.
 
-The layout is **viewport-driven**, not a stored preference: narrowing the window crosses a
-responsive breakpoint and the list switches. Binding is therefore re-checked continuously
-rather than established once, since the previous layout's container is torn down at the
-switch.
+pota.app has been a Vue 3 / Vuetify 3 / Pinia site since 2026-10, first served as the
+next.pota.app beta. Its spot list has three views — table, list and cards — and labels
+every spot itself: each table row, list row and card column carries
+`data-spot-activator`, and the park is the reference chip (`a.ref-pill`). So one adapter
+serves all three views, and nothing depends on column order, which differs between the
+two table views. Routing is path-based (`/park/US-1234`), and the navigation drawer has a
+`/park/new` link, so everything is scoped to `#main-content` and a reference must look
+like one.
 
-In the tabular layout, annotations get a **column of their own**. Every cell the site
-renders is `no-wrap`, and the park cell adds a fixed width and an ellipsis, so anything
-injected into an existing cell is clipped and overlaps the park name.
+The view can change at any moment, and the site replaces `#main-content`'s content when
+it routes, so the binding is re-checked every second rather than established once.
+
+In the table views our controls get a **cell of their own** at the end of the row; the
+park-name cell is truncated with an ellipsis, so there is no room in an existing one. In
+the card view they get a strip at the foot of the card.
 
 That cell's position is **re-asserted on every pass**, for every row, including rows whose
 content has not changed. A foreign node inside a container the site's framework manages
-can be moved when it re-patches: observed after a night of refreshes with the cell sitting
-at index 1, so the chips rendered in the activator column and every real column shifted
-right. Nothing put it back, because mounting only ran when a badge was first created. The
-check is a property comparison, and appending a node already in the tree moves it — so the
-repair cannot duplicate anything.
+can be moved when it re-patches: observed on the previous site after a night of refreshes
+with the cell at index 1, so the controls rendered in the activator column and every real
+column shifted right. The check is a property comparison, and appending a node already in
+the tree moves it — so the repair cannot duplicate anything.
 
-## Indicators
+**The previous site** (Vue 2 / Vuetify 2 / Vuex, hash routing) had two layouts, a table
+and cards, chosen by viewport width, and the extension annotated each spot with chips:
+needed park, needed region, band, time remaining, who spotted it, RBN signal strength and
+speed, the activator's comment, and QRZ/RBN/PSK Reporter links. The new site shows the
+needed park, the comment and the region itself, so the annotations were retired with the
+old site rather than ported. Their code, and the measurements behind them (multi-region
+parks, absence rather than counts for a new region), are in the git history up to 0.6.0.
 
-**Needed park** is a set-membership test against your hunted references.
+## Band
 
-**Needed region** tests for *absence* from the per-location progress data, not for a
-remaining-parks count. Measured live, 113 of 117 touched regions still had parks
-outstanding, so a count-based badge would be lit on ~97% of rows and carry nothing. The
-absence test fires only on a genuinely new entity.
-
-A park's `locationDesc` may name **several** regions, comma-separated — parks spanning
-state lines, such as long trails. It is flagged when *any* of them is new, since the park
-counts toward all of them. Matching the whole comma-joined string finds nothing in the
-vocabulary and would flag every such park forever; against a live feed that was four
-false positives out of eleven flags.
-
-**Band** is derived from frequency, because the feed carries no band field and band — not
-frequency — is the dimension awards are counted on. Band names must match POTA's
-vocabulary exactly, since comparisons are string equality. Note `1.25M` is not an integer.
-A frequency in no allocation yields no band at all rather than a guess.
+Band is derived from frequency, because the feed carries no band field. It is what QSY
+and LOG warn on — a frequency in no allocation, almost always MHz typed where kHz was
+expected — and what a logged contact and a re-spot are filed under. Band names must match
+POTA's vocabulary exactly, since comparisons are string equality; note `1.25M` is not an
+integer. A frequency in no allocation yields no band at all rather than a guess.
 
 ## Authentication
 
@@ -98,20 +99,19 @@ granted, `getAll({})` returns an empty array while `document.cookie` lists the k
 plainly — partitioned cookies, most likely. So the `cookies` permission is not requested
 at all; it would grant access to every cookie on those origins and return nothing usable.
 
-**No token refresh is implemented, and that is verified rather than assumed.** The token
-was observed renewing itself the moment its countdown reached zero. The site has to do
-this — its own API calls would fail otherwise — and writes the new one back to the same
-cookie, so re-reading picks it up. Renewal is lazy, at expiry rather than before it, so
-failed fetches are never cached and a retry a few minutes later succeeds.
+**No token refresh is implemented.** The site renews its own session every minute
+(`refreshAuthToken` → `userStore.updateAuthToken`), since its own API calls would fail
+otherwise, and the extension uses what the site holds.
 
-**next.pota.app (beta) does not keep the cookie current.** Measured: the cookie's
-`idToken` had expired 46 hours earlier while the page's Pinia store (`user.token`) held
-one valid for another 53 minutes. The beta renews its session every minute and keeps the
-fresh token in that store — it is what the beta sends as its own `Authorization` header —
-but the renewal never reaches the cookie. So when the cookie copy is dead and the request
-came from a tab, the worker reads the store's copy in the page's own world
-(`storeToken()` in `background.js`). On the current site there is no such store, and a
-live cookie token is used without asking.
+**But the cookie copy is not kept current.** Measured on the beta of today's site: the
+cookie's `idToken` had expired 46 hours earlier while the page's Pinia store
+(`user.token`) held one valid for another 53 minutes. The site keeps the fresh token in
+that store — it is what the site sends as its own `Authorization` header — but the
+renewal never reaches the cookie. So when the cookie copy is dead and the request came
+from a tab, the worker reads the store's copy in the page's own world (`storeToken()` in
+`background.js`). A live cookie token is used without asking. (The previous site wrote
+renewals back to the cookie, so re-reading it was enough there.) Failed fetches are never
+cached, so a retry succeeds once a live token is available.
 
 ## Caching, and what is never cached
 
@@ -234,15 +234,11 @@ the control is marked and says so rather than tuning there silently.
 
 ### The frequency itself tunes
 
-The chips are drawn in a fixed order but a variable *set*: `NEW PARK`, the region chip and
-the RBN detail chip each appear only on some rows, and the region chip's width varies with
-how many regions a park spans. `QSY` sits after all of them, so it lands somewhere
-different on every row. Working down the list means hunting for it each time — which is
-the opposite of what a dense list is for.
-
-So the frequency column tunes too. It is at a fixed position by construction, there is
-exactly one per row, and it is already what you are reading when you decide whether to
-chase a spot. The chip stays: it names the action, which a bare number cannot.
+The frequency tunes as well as the `QSY` chip. It is in the same place on every row, there
+is exactly one per spot, and it is already what you are reading when you decide whether to
+chase a spot. (On the previous site this mattered more: `QSY` came after a variable set of
+annotation chips, so it landed somewhere different on every row.) The chip stays: it
+names the action, which a bare number cannot.
 
 Three things this must get right, and only the first is obvious:
 
@@ -276,13 +272,14 @@ control only ever asks for a position and never has to reason about combinations
 belongs to a spot; this belongs to the operator's station. It lives in its own module
 (`src/content/antennabar.js`) with its own small lifecycle rather than woven into the
 per-row matching in `main.js` — the two have nothing to say to each other, and keeping
-them apart means the control's placement can change without disturbing annotation code.
+them apart means the control's placement can change without disturbing the row code.
 
 **It sits below the site, not above it.** `position: fixed`, bottom-right by default, and
-`z-index: 1000` — deliberately under pota.app's menus and dialogs, which are 2000+. A
+`z-index: 1000` — deliberately under the site's menus and dialogs. On the previous site a
 higher value put the panel on top of an account menu that opens over that corner, and
 every time the pointer crossed the panel on its way to a menu item the menu treated it as
-an outside interaction and closed. The panel is dragged by its `ANT` handle to anywhere
+an outside interaction and closed. Today's site draws its top app bar above 1000 as well,
+so a panel dragged up there disappears under it (see the scan panel below). The panel is dragged by its `ANT` handle to anywhere
 the operator prefers; the position is kept in its own `chrome.storage.local` key (not a
 setting, so writing it does not re-enter the settings-change path) and clamped back into
 view if the window later shrinks.
@@ -317,10 +314,9 @@ connector, no radio, no scan — and reuses the QSY path exactly.
 **The order and the arithmetic are pure; the DOM, the timer and the radio are not.**
 `src/lib/scan.js` builds the queue, wraps the cursor, resolves a pair to a live record,
 and decides what is tunable — all tested outside a browser. `src/content/scanner.js`
-owns the parts that cannot be: the panel, the timer, when to fire the next tune. It is
-shared by both sites; each site's script tells it only the rendered rows in order, which
-row shows a pair, and which element carries the marker (the row on pota.app, the
-`.spot-card` or row on the beta).
+owns the parts that cannot be: the panel, the timer, when to fire the next tune.
+`main.js` tells it only the rendered spots in order, which one shows a pair, and which
+element carries the marker (the row, or the `.spot-card` in the card view).
 
 **The queue is frozen at Start, in on-screen row order, as `{activator, reference}`
 pairs.** Row order — not the feed's — is what "down the list" means to the operator, so
@@ -338,8 +334,8 @@ than spinning.
 
 **The current row is marked the way everything else is: re-asserted every pass.** The
 current pair changes as the scan steps, rows change identity underneath it, and
-`annotate()` is skipped by the identity stamp — so a one-time class add would drift onto
-the wrong row within seconds. `pass()` toggles `phh-scanning` on whichever row matches
+rebuilding our controls (`annotate()`) is skipped by the identity stamp — so a one-time
+class add would drift onto the wrong row within seconds. `pass()` toggles `phh-scanning` on whichever row matches
 the current pair, every pass, and it is stripped on Stop and on shutdown like the
 frequency-cell decoration. The marker is an inset box-shadow with `!important`: the
 site's own row backgrounds are more specific than a plain rule here.
@@ -351,23 +347,25 @@ panel.
 
 **Back means pause and step back one.** The operator heard something and was too slow;
 Back parks the radio on the previous entry and stops the clock. Resume carries on forward
-from there. Dwell time is a setting, clamped 2–60 s. The new-parks filter (only
-references absent from the hunter log) is a toggle on the panel, since it is flipped
-mid-session, and it takes effect on the next lap rather than reshuffling the queue
-underfoot.
+from there. Dwell time is a setting, clamped 2–60 s.
 
-On next.pota.app the panel has no such toggle. The beta filters its own list (Filter &
-Sort → Need/ATNO → Hunt Needed, by the same rule: signed in, park not in the hunter log),
-and the scan walks the list as shown, so a second filter in the panel could only disagree
-with the screen. The site's filter is also current the moment a park is logged, where
-the worker's copy of the hunter log is refreshed every five minutes. The shared
-`scanNewParksOnly` setting is ignored there, not merely hidden, so turning it on for
-pota.app cannot narrow the beta's scan invisibly. The beta tab still fetches the hunter
-log, which keeps the worker's copy current for the options page.
+**There is no new-parks toggle.** The site filters its own list (Filter & Sort →
+Need/ATNO → Hunt Needed: signed in, park not in the hunter log), and the scan walks the
+list as shown, so a second filter in the panel could only disagree with the screen. The
+site's filter is also current the moment a park is logged, where the worker's copy of the
+hunter log is refreshed every five minutes. (The previous site had no such filter, so the
+panel had a toggle there; the old `scanNewParksOnly` setting is now ignored.) The page
+still fetches the hunter log, which keeps the worker's copy current for the options
+page.
 
 The panel is a second floating control, built on the shared `src/content/floatpanel.js`
 (drag by a handle, position remembered in its own storage key, clamped on resize) — the
 antenna panel still carries its own copy of that until it is migrated.
+
+Both panels remember their position under the keys the beta used (`…PosNext`). The
+previous site's keys hold positions from a different layout: on the beta a scan panel
+dragged to the top of the window on the old site came back under the new site's app bar,
+which draws above our panels — present, but impossible to see or drag out.
 
 ## Re-spotting — the one write to POTA
 
@@ -385,8 +383,7 @@ is to the operator.
 
 **The extension names itself.** `source` is sent as `POTA Hunter Helper`, not `Web` as the
 site sends. Third-party tools name themselves in the live feed, and `source` is what
-distinguishes a human spot from an automatic one — including in this extension's own
-indicators. Claiming to be the website would be a small lie with visible consequences.
+distinguishes a human spot from an automatic one. Claiming to be the website would be a small lie with visible consequences.
 
 **The spotter comes from the session token**, not a setting, so a spot cannot be
 attributed to a callsign that is not the operator's.
@@ -487,14 +484,13 @@ batch, so expiry during a long export cannot arise.
 ## Failure behaviour
 
 Reloading, updating or disabling the extension orphans any content script already injected
-into an open tab. It detects this and **removes its own annotations** rather than leaving
+into an open tab. It detects this and **removes its own controls** rather than leaving
 them: an orphaned script cannot update them, and rows keep changing identity underneath,
-so within seconds every badge would describe a different spot. Showing nothing is the
-honest failure.
+so within seconds every control would act on a different spot than the one it sits on.
+Showing nothing is the honest failure.
 
 The same principle applies throughout — unrecognised markup produces nothing visible
-rather than a corrupted page, and personal data that fails to load suppresses the
-indicators that depend on it rather than guessing.
+rather than a corrupted page.
 
 ## Structure
 
@@ -505,8 +501,8 @@ manifest.json              MV3; storage, scripting, three host origins (pota.app
 src/background.js          service worker; owns all network access and the token
 src/lib/bands.js           frequency -> band name
 src/lib/parks.js           what counts as a park reference
-src/lib/spotinfo.js        derived facts about a spot
-src/lib/hunted.js          "have I worked this?" over projected personal data
+src/lib/spotinfo.js        the base callsign, for the activator-name lookup
+src/lib/hunted.js          projecting the hunter log before it is cached
 src/lib/logqso.js          building and interpreting a log submission
 src/lib/qsy.js             POTA mode -> radio mode, and the tune request
 src/lib/connector.js       speaking the local connector's v1 API
@@ -517,11 +513,10 @@ src/lib/antenna.js         building and reading the Node-RED antenna-switch call
 src/lib/scan.js            scan queue, cursor arithmetic, what is tunable
 src/lib/jwt.js             token expiry only - no verification
 src/lib/settings.js        defaults, persistence, change notification
-src/content/adapters.js    the only module aware of page markup (both sites)
-src/content/actions.js     what QSY and LOG do, shared by both sites' scripts
-src/content/scanner.js     the scan control, shared by both sites' scripts
-src/content/main.js        pota.app: matching, annotation, mutation handling
-src/content/next.js        next.pota.app (beta): QSY, LOG, highlight, scan
+src/content/adapters.js    the only module aware of page markup
+src/content/actions.js     what QSY and LOG do
+src/content/scanner.js     the scan control
+src/content/main.js        matching spots to the feed, the controls, the highlight
 src/content/logpanel.js    the log-a-contact form
 src/content/floatpanel.js  draggable position-remembered panel, shared
 src/content/antennabar.js  the floating antenna-switch control

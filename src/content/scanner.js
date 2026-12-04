@@ -1,10 +1,14 @@
-// The scan control - stepping the radio down the list - shared by both sites.
+// The scan control - stepping the radio down the list.
 //
 // Steps the radio down the list, dwelling on each spot. The order and the arithmetic
 // are in PHH_SCAN (pure, tested); everything here is the parts that need the DOM, the
 // timer, or the radio. What it does not know is the page: which rows there are, in what
-// order, and which element carries the marker. Each site's content script answers
-// those, the same split as actions.js.
+// order, and which element carries the marker. The content script answers those, the
+// same split as actions.js.
+//
+// There is no "new parks only" toggle: the site has its own Need/ATNO filter, and the
+// scan walks the list as shown, so a second filter here could only disagree with the
+// screen - and lag it, since the site updates the moment a park is logged.
 //
 // The queue is frozen at Start in on-screen row order, as { activator, reference }
 // pairs - the stable key. Each step re-resolves its pair against the live feed, so a
@@ -16,43 +20,30 @@
 (() => {
   'use strict';
 
-  // ask(message) -> Promise<response|null>. settings(), hunted(), spots() return the
-  // content script's current values. pairsInOrder() lists the rendered spots top to
-  // bottom as { activator, reference }; findRow(pair) returns the element to scroll to,
-  // or null. schedule() asks for a pass, which repaints the marker through mark().
-  //
-  // newParksFilter: whether the panel offers its own "new parks" checkbox. A site that
-  // filters its list by hunted status itself passes false, and the scan follows whatever
-  // the list shows; startHint then says where that filter is.
-  //
-  // panelKey: where the panel's dragged position is remembered. Each site needs its own:
-  // a spot that is clear on one can be under the other's app bar, which draws above our
-  // panels (deliberately - they stay below the sites' menus), leaving the panel there
-  // but unreachable.
-  function create({ ask, settings, hunted, spots, qsyAvailability, pairsInOrder,
-                    findRow, schedule, isDead, newParksFilter = true, startHint = '',
-                    panelKey = 'phhScanPanelPos' }) {
+  // Where the panel's dragged position is remembered. The key the next.pota.app beta
+  // used, kept so the position chosen there carries over: the previous site's key holds
+  // positions from a different layout, some of them under this one's app bar, which draws
+  // above our panels (deliberately - they stay below the site's menus).
+  const PANEL_KEY = 'phhScanPanelPosNext';
+
+  // ask(message) -> Promise<response|null>. settings(), spots() return the content
+  // script's current values. pairsInOrder() lists the rendered spots top to bottom as
+  // { activator, reference }; findRow(pair) returns the element to scroll to, or null.
+  // schedule() asks for a pass, which repaints the marker through mark().
+  function create({ ask, settings, spots, qsyAvailability, pairsInOrder,
+                    findRow, schedule, isDead }) {
 
     // `queue` is a frozen array of pairs in display order; `cursor` indexes it.
     let scan = { on: false, paused: false, queue: [], cursor: -1, timer: null };
     let panel = null;     // the PHH_FLOATPANEL handle, or null when the feature is off
-    let ui = null;        // { start, pause, back, count, filter, msg } control refs
+    let ui = null;        // { start, pause, back, count, msg } control refs
     let msgTimer = null;
-
-    // Without the checkbox the setting is ignored outright: it is shared with the other
-    // site, and honouring it here would narrow the scan with nothing on screen saying so.
-    const newOnly = () => newParksFilter && !!settings().scanNewParksOnly;
-
-    const filterState = () => ({
-      newParksOnly: newOnly(),
-      huntedParks: hunted()?.state === 'ok' ? hunted().parks : null
-    });
 
     const currentPair = () => (scan.on && scan.cursor >= 0 ? scan.queue[scan.cursor] : null);
 
     // Called by the site's pass for every row, every time: the current pair changes as
-    // the scan steps, rows change identity underneath it, and the annotation is skipped
-    // by the identity stamp - so nothing else would keep the marker on the right row.
+    // the scan steps, rows change identity underneath it, and rebuilding the controls is
+    // skipped by the identity stamp - so nothing else would keep the marker on the right row.
     function mark(el, got) {
       const cur = currentPair();
       el.classList.toggle('phh-scanning', !!cur && !!got && PHH_SCAN.keyOf(cur) === PHH_SCAN.keyOf(got));
@@ -91,9 +82,9 @@
       const can = qsyAvailability();
       if (!can.ok) { flash(reason()); return; }
 
-      const queue = PHH_SCAN.buildQueue(pairsInOrder(), filterState());
+      const queue = PHH_SCAN.buildQueue(pairsInOrder());
       if (!queue.length) {
-        flash(newOnly() ? 'No new-park spots to scan.' : 'No spots to scan.');
+        flash('No spots to scan.');
         return;
       }
       clearTimeout(scan.timer);
@@ -135,7 +126,7 @@
     }
 
     function resnapshot() {
-      const queue = PHH_SCAN.buildQueue(pairsInOrder(), filterState());
+      const queue = PHH_SCAN.buildQueue(pairsInOrder());
       // If the fresh queue is empty - everything worked, or the list momentarily gone -
       // keep stepping the old one rather than ending the scan.
       if (queue.length) { scan.queue = queue; scan.cursor = -1; }
@@ -153,9 +144,7 @@
       const found = PHH_SCAN.seek(scan.queue, scan.cursor, spots(), dir);
       if (found.cursor < 0) {
         pause();
-        flash(newOnly()
-          ? 'No new-park spots in the queue can be tuned right now.'
-          : 'Nothing in the queue can be tuned right now.');
+        flash('Nothing in the queue can be tuned right now.');
         return;
       }
       scan.cursor = found.cursor;
@@ -220,7 +209,7 @@
     function ensurePanel() {
       if (panel) return;
       panel = self.PHH_FLOATPANEL.create({
-        storageKey: panelKey, handleText: 'SCAN', className: 'phh-scanpanel'
+        storageKey: PANEL_KEY, handleText: 'SCAN', className: 'phh-scanpanel'
       });
 
       const startBtn = button('▶', () => (scan.on ? stop() : start()));
@@ -230,25 +219,11 @@
       const count = document.createElement('span');
       count.className = 'phh-scan-count';
 
-      let filter = null;
-      let filterLabel = null;
-      if (newParksFilter) {
-        filterLabel = document.createElement('label');
-        filterLabel.className = 'phh-scan-filter';
-        filter = document.createElement('input');
-        filter.type = 'checkbox';
-        filter.addEventListener('change', () => {
-          self.PHH_SETTINGS.save({ scanNewParksOnly: filter.checked });
-          if (scan.on) flash('New-parks filter takes effect on the next lap.');
-        });
-        filterLabel.append(filter, document.createTextNode(' new parks'));
-      }
-
       const msg = document.createElement('span');
       msg.className = 'phh-scan-msg';
 
-      panel.body.append(...[startBtn, pauseBtn, backBtn, count, filterLabel, msg].filter(Boolean));
-      ui = { start: startBtn, pause: pauseBtn, back: backBtn, count, filter, msg };
+      panel.body.append(startBtn, pauseBtn, backBtn, count, msg);
+      ui = { start: startBtn, pause: pauseBtn, back: backBtn, count, msg };
       panel.mount();
       render();
     }
@@ -256,11 +231,11 @@
     function render() {
       if (!ui) return;
       const can = qsyAvailability();
-      const signedIn = hunted()?.state === 'ok';
 
       ui.start.textContent = scan.on ? '■' : '▶';
       ui.start.title = scan.on ? 'Stop the scan'
-        : 'Start scanning down the list' + (startHint ? '. ' + startHint : '');
+        : "Start scanning down the list. To scan only parks you need, set the site's " +
+          'Filter & Sort → Need/ATNO.';
       ui.start.disabled = !scan.on && !can.ok;
 
       ui.pause.textContent = scan.paused ? '▶' : '⏸';
@@ -269,14 +244,6 @@
 
       ui.back.title = 'Pause and step back one';
       ui.back.disabled = !scan.on;
-
-      if (ui.filter) {
-        ui.filter.checked = !!settings().scanNewParksOnly;
-        ui.filter.disabled = settings().scanNewParksOnly ? false : !signedIn;
-        ui.filter.parentElement.title = signedIn
-          ? 'Scan only parks not in your hunter log'
-          : 'Sign in to pota.app to filter by new parks';
-      }
 
       ui.count.textContent = scan.on
         ? `${scan.queue.length ? scan.cursor + 1 : 0} / ${scan.queue.length}`

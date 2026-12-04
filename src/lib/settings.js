@@ -2,31 +2,14 @@
 //
 // FR-9.2 - a fresh install with no configuration must already be useful to a hunter,
 // so every default here is chosen to be worth having rather than to be unobtrusive.
-// FR-2.6 - every indicator is individually switchable.
 // FR-9.5 - unknown keys added by a later version take their default without
-// discarding what the user has already set.
+// discarding what the user has already set. Keys a later version dropped (the previous
+// site's annotation switches, the scan's new-parks toggle) stay in storage, unread.
 
 (() => {
   'use strict';
 
   const DEFAULTS = {
-    // Need your pota.app session. Silently inert when signed out.
-    showNeededPark: true,       // a park absent from your hunter log
-    showNeededLocation: true,   // a region you have never hunted
-
-    // Derived from the spot feed - no authentication needed for any of these.
-    showBand: true,             // band derived from frequency
-    showLifetime: true,         // minutes before the activation drops off
-    showSelfSpot: true,         // posted by the activator vs. relayed by others
-    showRbnDetail: true,        // signal strength and code speed from RBN comments
-    showActivatorComment: true, // the activator's own words, not the last re-spotter's
-
-    // External lookups. QRZ is the one hunters reach for constantly; the others are
-    // useful but add clutter to a dense table, so they start off.
-    linkQrz: true,
-    linkRbn: false,
-    linkPskReporter: false,
-
     // Logging and rig control both go through a local proxy, sharing one address.
     // Off until configured: they need software running on the user's machine, and
     // permission for that origin is requested only when one is turned on (NFR-1.2).
@@ -71,9 +54,7 @@
     // it needs QSY switched on and a radio configured - so it asks for no permission of
     // its own. Loops at the end of the list.
     enableScan: false,
-    scanDwellSec: '5',
-    // Toggled on the panel itself, since it is flipped mid-session, but remembered.
-    scanNewParksOnly: false
+    scanDwellSec: '5'
   };
 
   const KEY = 'settings';

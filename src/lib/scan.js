@@ -1,9 +1,8 @@
 // The scan: step the radio down the spot list, dwelling on each.
 //
-// DOM-free. main.js owns the rows, the timer and the radio; this owns the order and the
-// arithmetic - which entry comes next, how the cursor wraps at the ends (it loops),
-// which entries to skip because they cannot be tuned, and how the "new parks only"
-// filter narrows the queue.
+// DOM-free. scanner.js owns the rows, the timer and the radio; this owns the order and
+// the arithmetic - which entry comes next, how the cursor wraps at the ends (it loops),
+// and which entries to skip because they cannot be tuned.
 //
 // The queue is a frozen list of { activator, reference } pairs - the STABLE key, never
 // spotId or a row element - captured in display order when the scan starts. Each step
@@ -17,14 +16,10 @@
   const norm = s => String(s == null ? '' : s).trim().toUpperCase();
   const keyOf = p => `${norm(p && p.activator)}|${norm(p && p.reference)}`;
 
-  // Display-order pairs -> the queue to step through. Deduped (one activation is not
-  // scanned twice in a lap) and, when asked, narrowed to parks not in the hunter log.
-  //
-  // huntedParks is the Set of worked references, or null when signed out. With the
-  // filter on and no hunted data there is nothing to filter against, so the queue comes
-  // back empty rather than "everything" - the caller keeps the toggle disabled in that
-  // state, and this is the backstop.
-  function buildQueue(pairs, { newParksOnly = false, huntedParks = null } = {}) {
+  // Display-order pairs -> the queue to step through. Deduped: one activation is not
+  // scanned twice in a lap. Narrowing it is the site's job (its Need/ATNO filter), since
+  // the pairs are the spots it shows.
+  function buildQueue(pairs) {
     const seen = new Set();
     const out = [];
     for (const p of pairs || []) {
@@ -33,10 +28,6 @@
       const k = keyOf(pair);
       if (seen.has(k)) continue;
       seen.add(k);
-      if (newParksOnly) {
-        if (!huntedParks) continue;
-        if (!self.PHH_HUNTED.isNeededPark(pair.reference, huntedParks)) continue;
-      }
       out.push(pair);
     }
     return out;

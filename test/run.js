@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Test runner:  node test/run.js
 //
-// Covers the DOM-free libraries and, via a minimal DOM shim, both layout adapters
-// against markup captured from the live site. The adapter tests are the valuable
-// ones: a change to pota.app's page structure fails here rather than silently
-// emptying every annotation.
+// Covers the DOM-free libraries, the scan control, and - via a minimal DOM shim - the
+// page adapter against markup captured from the live site. The adapter tests are the
+// valuable ones: a change to pota.app's page structure fails here rather than silently
+// leaving the spot list without controls.
 
 'use strict';
 
@@ -78,60 +78,11 @@ check('M/F4MFS', SI.base('M/F4MFS'), 'F4MFS');
 check('JJ0IQS/1', SI.base('JJ0IQS/1'), 'JJ0IQS');
 check('LA/PA2WLE/P', SI.base('LA/PA2WLE/P'), 'PA2WLE');
 
-section('spotinfo: who spotted it');
-check('self', SI.isSelfSpot({ spotter: 'VE9CF', activator: 'VE9CF' }), true);
-check('self via portable form', SI.isSelfSpot({ spotter: 'F4MFS', activator: 'M/F4MFS' }), true);
-check('skimmer is not self', SI.isSelfSpot({ spotter: 'K9LC-#', activator: 'WA3N' }), false);
-check('automatic by source', SI.isAutomatic({ source: 'RBN', spotter: 'K9LC-#' }), true);
-check('automatic by -# suffix', SI.isAutomatic({ source: 'Web', spotter: 'K9LC-#' }), true);
-check('human', SI.isAutomatic({ source: 'Web', spotter: 'F5KEE' }), false);
-
-section('spotinfo: RBN detail');
-check('dB and WPM', SI.rbnDetail({ source: 'RBN', comments: 'RBN 23 dB 22 WPM via W8WWV-#' }), { db: 23, wpm: 22 });
-check('negative dB', SI.rbnDetail({ source: 'RBN', comments: 'RBN -14 dB via K9LC-#' }), { db: -14, wpm: null });
-check('non-RBN source ignored', SI.rbnDetail({ source: 'Web', comments: 'RBN 23 dB' }), null);
-
-section('spotinfo: lifetime and comment');
-check('1799s -> 30 min', SI.minutesLeft({ expire: 1799 }), 30);
-check('absent -> 0', SI.minutesLeft({}), 0);
-check("activator's own wins",
-  SI.bestComment({ activatorLastComments: 'QSY 20m', comments: 'RBN 23 dB', source: 'RBN' }),
-  { text: 'QSY 20m', fromActivator: true });
-check('RBN boilerplate suppressed',
-  SI.bestComment({ activatorLastComments: '', comments: 'RBN 23 dB 22 WPM via W8WWV-#', source: 'RBN' }), null);
-
 // ---------------------------------------------------------------- hunted
 load('../src/lib/hunted.js');
 const HU = self.PHH_HUNTED;
 
-section('hunted: a spot may name several regions');
-// Parks spanning state lines - long trails and large reserves. Matching the whole
-// comma-joined string never hits the vocabulary, so such a park would be flagged as
-// a new region on every appearance. Live, that was 4 false positives out of 11 flags.
-check('single', HU.regionsOf('US-TN'), ['US-TN']);
-check('multi', HU.regionsOf('US-AL,US-MS,US-TN'), ['US-AL', 'US-MS', 'US-TN']);
-check('spaced and lowercase', HU.regionsOf(' us-al , us-tn '), ['US-AL', 'US-TN']);
-check('empty', HU.regionsOf(''), []);
-check('null', HU.regionsOf(null), []);
-
-section('hunted: which regions are new');
-{
-  const locs = new Set(['US-AL', 'US-MS', 'US-TN', 'US-NY']);
-  check('multi-region park, all hunted -> not flagged', HU.newRegions('US-AL,US-MS,US-TN', locs), []);
-  check('multi-region park, one new', HU.newRegions('US-AL,US-XX', locs), ['US-XX']);
-  check('single region, new', HU.newRegions('FR-IDF', locs), ['FR-IDF']);
-  check('single region, hunted', HU.newRegions('US-NY', locs), []);
-}
-
-section('hunted: needed park');
-{
-  const parks = new Set(['US-0143', 'CA-6601']);
-  check('worked', HU.isNeededPark('US-0143', parks), false);
-  check('worked, lowercase input', HU.isNeededPark('us-0143', parks), false);
-  check('not worked', HU.isNeededPark('US-9999', parks), true);
-}
-
-section('hunted: projections keep only what indicators read');
+section('hunted: projections keep only what is read');
 check('parks -> references, deduplicated',
   HU.projectParks([{ reference: 'us-1', qsos: 3, park: 'x' }, { reference: 'US-2' }, { reference: 'US-1' }]),
   ['US-1', 'US-2']);
@@ -500,7 +451,6 @@ check('an unparseable address yields null, not a bad request',
 check('an empty address yields null', AN.origin({ antennaUrl: '' }), null);
 
 // ---------------------------------------------------------------- scan
-load('../src/lib/hunted.js');
 load('../src/lib/scan.js');
 const SC = self.PHH_SCAN;
 
@@ -514,15 +464,6 @@ section('scan: building the queue from display-order pairs');
   ];
   check('normalised, deduped, junk dropped', SC.buildQueue(pairs),
     [{ activator: 'K1A', reference: 'US-1' }, { activator: 'K2B', reference: 'US-2' }]);
-
-  // US-1 is new, US-2 already worked.
-  const worked = new Set(['US-2']);
-  check('new parks only keeps the unworked',
-    SC.buildQueue(pairs, { newParksOnly: true, huntedParks: worked }),
-    [{ activator: 'K1A', reference: 'US-1' }]);
-  // Filter on with nothing to filter against is empty, not "everything".
-  check('new parks only with no hunted data yields nothing',
-    SC.buildQueue(pairs, { newParksOnly: true, huntedParks: null }), []);
 }
 
 section('scan: the cursor loops both ways');
@@ -715,209 +656,24 @@ section('spot: confirming a spot whose reply was lost');
 // ---------------------------------------------------------------- adapters
 const fixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
 
-function runAdapter(html, expectLayout, expected) {
-  install(html);
-  load('../src/content/adapters.js');
-  const found = self.PHH_ADAPTERS.detect();
-  check(`${expectLayout}: detect() binds`, found ? found.adapter.name : null, expectLayout);
-  if (!found) return;
-  const rows = found.adapter.findRows(found.container);
-  const got = rows.map(r => found.adapter.extract(r)).filter(Boolean);
-  check(`${expectLayout}: extracts every spot`, got.length, expected.length);
-  check(`${expectLayout}: activator + reference`, got, expected);
-  check(`${expectLayout}: keys are unique`,
-    new Set(got.map(g => `${g.activator}|${g.reference}`)).size, expected.length);
-}
-
-section('adapter: tabular layout (captured markup)');
-runAdapter(fixture('table.html'), 'table', [
-  { activator: 'F4NBH/P', reference: 'FR-6058' },
-  { activator: 'F8EXM/P', reference: 'FR-5337' },
-  { activator: 'AA4AZ',   reference: 'US-4993' },
-  { activator: 'AA4BC',   reference: 'US-9198' },
-  { activator: 'AB4KN',   reference: 'US-3757' },
-  { activator: 'AC3IE',   reference: 'US-0621' }
-]);
-
-section('adapter: card layout (captured markup)');
-{
-  install(fixture('cards.html'));
-  load('../src/content/adapters.js');
-  const found = self.PHH_ADAPTERS.detect();
-  check('card: detect() binds', found ? found.adapter.name : null, 'card');
-  if (found) {
-    const got = found.adapter.findRows(found.container).map(r => found.adapter.extract(r)).filter(Boolean);
-    check('card: extracts 6 spots', got.length, 6);
-    check('card: all callsign-shaped', got.every(g => /^[A-Z0-9/]+$/.test(g.activator)), true);
-    check('card: all references shaped', got.every(g => /^[A-Z]{1,3}-\d+$/.test(g.reference)), true);
-    // The container must be the grid itself. If it climbs higher the observer
-    // ends up watching the whole page, which is a performance failure that no
-    // assertion on extracted values would reveal.
-    check('card: container is the grid, not an ancestor',
-      found.container.getAttribute('class'), 'layout quiet-links row wrap');
-    check('card: keys unique', new Set(got.map(g => `${g.activator}|${g.reference}`)).size, got.length);
-    // The title repeats the reference; the activator must be the part before the first '@'.
-    check('card: no "@" leaks into activator', got.every(g => !g.activator.includes('@')), true);
-  }
-}
-
-section('adapter: where annotations are mounted');
-{
-  install(fixture('table.html'));
-  load('../src/content/adapters.js');
-  const found = self.PHH_ADAPTERS.detect();
-  const row = found.adapter.findRows(found.container).find(r => found.adapter.extract(r));
-  const before = row.cells.length;
-
-  const cell = found.adapter.mount(row);
-  check('table: mounts into a cell of its own', cell.tag, 'td');
-  check('table: not the park cell (width20 + ellipsis clips it)',
-    /ellipsis/.test(cell.getAttribute('class') || ''), false);
-  check('table: adds one column', row.cells.length, before + 1);
-
-  // Called on every annotation pass - a fresh cell each time would leak columns
-  // until the row is unreadable.
-  found.adapter.mount(row); found.adapter.mount(row);
-  check('table: mount is idempotent', row.cells.length, before + 1);
-
-  // The site's framework can move a foreign node while re-patching a row. Observed
-  // live after a night of refreshes: the cell had drifted to index 1, so the chips
-  // rendered in the activator column and every real column shifted right. Nothing ever
-  // put it back, because mount only ran when a badge was first created.
-  row.children.splice(row.children.indexOf(cell), 1);   // pull it out of place...
-  row.children.splice(1, 0, cell);                      // ...and drop it at index 1
-  check('table: displaced cell is no longer last', row.cells[row.cells.length - 1] === cell, false);
-  found.adapter.mount(row);
-  check('table: mount puts it back at the end', row.cells[row.cells.length - 1] === cell, true);
-  check('table: repairing moves rather than duplicates', row.cells.length, before + 1);
-  check('table: extraction is unaffected by the repair',
-    found.adapter.extract(row), { activator: 'F4NBH/P', reference: 'FR-6058' });
-
-  // Our own cell is appended, so it must not disturb the park-cell index that
-  // extract() relies on.
-  check('table: extraction still correct after mounting',
-    found.adapter.extract(row), { activator: 'F4NBH/P', reference: 'FR-6058' });
-}
-{
-  install(fixture('cards.html'));
-  load('../src/content/adapters.js');
-  const found = self.PHH_ADAPTERS.detect();
-  const card = found.adapter.findRows(found.container).find(c => found.adapter.extract(c));
-  const mount = found.adapter.mount(card);
-  check('card: mounts beside the park link', !!mount.querySelector('a[href*="#/park/"]'), true);
-}
-
-// The frequency cell is the click target for tuning, so locating the WRONG cell does
-// not fail loudly - it silently offers to tune from whatever that column happens to
-// hold. These pin it to the captured markup.
-section('adapter: locating the frequency cell');
-{
-  install(fixture('table.html'));
-  load('../src/content/adapters.js');
-  const found = self.PHH_ADAPTERS.detect();
-  const rows = found.adapter.findRows(found.container).filter(r => found.adapter.extract(r));
-
-  const text = r => (found.adapter.frequencyCell(r)?.textContent || '').trim();
-  check('table: finds the frequency for every row',
-    rows.every(r => /^\d[\d.]*/.test(text(r))), true);
-  check('table: the first row', text(rows[0]), '14215');
-  check('table: the second row', text(rows[1]), '14267');
-  // Digital rows render the mode alongside it - "14080.0 (FT4)". The cell is a click
-  // target, never a source of the frequency: that comes from the feed (DR-5.2). This
-  // records that the rendered text is not a bare number, so nobody is tempted later.
-  check('table: rendered text is not parseable as a bare frequency',
-    rows.some(r => /\(/.test(text(r))), true);
-
-  // One column left of the park cell, not a fixed index. Inserting a column ahead of
-  // the row must move both together - which is the whole reason for anchoring on the
-  // park link rather than counting from zero.
-  const row = rows[0];
-  const parkIdx = row.cells.findIndex(td => td.querySelector('a[href*="#/park/"]'));
-  check('table: it is the cell before the park cell',
-    found.adapter.frequencyCell(row) === row.cells[parkIdx - 1], true);
-
-  // Our own cell is appended, so it must not disturb this either.
-  found.adapter.mount(row);
-  check('table: unaffected by mounting our own cell', text(row), '14215');
-
-  // A header row has no park link and no frequency. Returning something for it would
-  // put a click handler on a column heading.
-  const header = found.adapter.findRows(found.container).find(r => !found.adapter.extract(r));
-  check('table: nothing for a row with no park link',
-    header ? found.adapter.frequencyCell(header) : null, null);
-}
-{
-  install(fixture('cards.html'));
-  load('../src/content/adapters.js');
-  const found = self.PHH_ADAPTERS.detect();
-  const cards = found.adapter.findRows(found.container).filter(c => found.adapter.extract(c));
-
-  const text = c => (found.adapter.frequencyCell(c)?.textContent || '').trim();
-  check('card: finds the frequency for every card',
-    cards.every(c => /\d[\d.]*\s*kHz/i.test(text(c))), true);
-  // Matching on the unit, not on "a number": the park reference and the spot count are
-  // also numbers sitting in list rows of the same class.
-  check('card: not the park reference',
-    cards.every(c => !/^[A-Z]{1,3}-\d/.test(text(c))), true);
-}
-
-// Captured markup is uniformly uppercase, so it cannot exercise the normalisation
-// that keeps DOM values comparable with feed records. Synthetic input for that,
-// deliberately not mixed into the real-markup fixtures.
-section('adapter: case normalisation');
-install(`<div class="v-data-table__wrapper"><table><tbody>
-  <tr><td>2 mins ago</td><td> jj0iqs/1 </td><td>7003.5 (CW)</td>
-      <td><a href="#/park/jp-1227">jp-1227 Kasai</a></td><td>JP-TK</td></tr>
-</tbody></table></div>`);
-load('../src/content/adapters.js');
-{
-  const found = self.PHH_ADAPTERS.detect();
-  const got = found ? found.adapter.findRows(found.container).map(r => found.adapter.extract(r)).filter(Boolean) : [];
-  check('lowercase input is upper-cased both sides', got,
-        [{ activator: 'JJ0IQS/1', reference: 'JP-1227' }]);
-}
-
-// A park link whose href stops matching the expected shape must yield no row at all,
-// rather than a record with a null reference that would form a bogus matching key.
-// This is the failure mode if pota.app ever changes its URL scheme (FR-1.5).
-section('adapter: malformed park links are skipped');
-install(`<div class="v-data-table__wrapper"><table><tbody>
-  <tr><td>1 min ago</td><td> K5KHK </td><td>7003.5 (CW)</td>
-      <td><a href="#/park/">no reference at all</a></td><td>US-NY</td></tr>
-  <tr><td>1 min ago</td><td></td><td>7003.5 (CW)</td>
-      <td><a href="#/park/US-0002">US-0002 No activator cell</a></td><td>US-NY</td></tr>
-  <tr><td>2 mins ago</td><td> W1AW </td><td>14032.4 (CW)</td>
-      <td><a href="#/park/US-0001">US-0001 Fine</a></td><td>US-CT</td></tr>
-</tbody></table></div>`);
-load('../src/content/adapters.js');
-{
-  const found = self.PHH_ADAPTERS.detect();
-  const got = found ? found.adapter.findRows(found.container).map(r => found.adapter.extract(r)).filter(Boolean) : [];
-  check('only the well-formed row survives', got, [{ activator: 'W1AW', reference: 'US-0001' }]);
-}
-
-section('adapter: unrecognised markup does nothing (FR-1.5)');
-install('<div><p>no spot list here</p></div>');
-load('../src/content/adapters.js');
-check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
-
-// next.pota.app (beta) - one adapter across its three views, against markup captured
-// from the live beta. Every view carries data-spot-activator; the column order differs
-// between the two table views, so anything positional would pass one and fail the other.
+// One adapter across the spot list's three views, against markup captured from the live
+// next.pota.app beta of today's site. Every view carries data-spot-activator; the column
+// order differs between the two table views, so anything positional would pass one and
+// fail the other.
 {
   const NEXT_SPOTS = [
     { activator: 'DF9HC', reference: 'DE-0604' },
     { activator: 'K4SWL/P', reference: 'US-4567' }
   ];
   for (const [file, view, freqText] of [
-    ['next-list.html', 'list', '3543'],
-    ['next-table.html', 'table', '3543'],
-    ['next-cards.html', 'cards', '3543 kHz (CW)']
+    ['spots-list.html', 'list', '3543'],
+    ['spots-table.html', 'table', '3543'],
+    ['spots-cards.html', 'cards', '3543 kHz (CW)']
   ]) {
-    section(`adapter: next.pota.app ${view} view (captured markup)`);
+    section(`adapter: ${view} view (captured markup)`);
     install(fixture(file));
     load('../src/content/adapters.js');
-    const A = self.PHH_ADAPTERS.nextAdapter;
+    const A = self.PHH_ADAPTER;
     const c = A.findContainer();
     check(`${view}: container is #main-content`, c ? c.getAttribute('id') : null, 'main-content');
     if (!c) continue;
@@ -944,15 +700,20 @@ check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
       A.highlightTarget(rows[0]) === rows[0], view !== 'cards');
   }
 
-  section('adapter: next.pota.app spots without a park reference are skipped');
+  section('adapter: spots without a park reference are skipped');
   install('<main id="main-content"><table><tbody>' +
     '<tr data-spot-activator="W1AW"><td><a href="/park/new">New</a></td></tr>' +
     '<tr data-spot-activator=""><td><a class="ref-pill" href="/park/US-0001">US-0001</a></td></tr>' +
     '</tbody></table></main>');
   load('../src/content/adapters.js');
-  const A = self.PHH_ADAPTERS.nextAdapter;
+  const A = self.PHH_ADAPTER;
   check('no reference, no activator: nothing extracted',
     A.findRows(A.findContainer()).map(r => A.extract(r)), [null, null]);
+
+  section('adapter: no spot list on the page does nothing (FR-1.5)');
+  install('<div><p>no spot list here</p></div>');
+  load('../src/content/adapters.js');
+  check('no container', self.PHH_ADAPTER.findContainer(), null);
 }
 
 // ----------------------------------------------------------------
@@ -960,7 +721,7 @@ check('detect() returns null', self.PHH_ADAPTERS.detect(), null);
 // Async, so it runs from a function rather than inline - the runner is CommonJS
 // and has no top-level await.
 // ---------------------------------------------------------------- scanner
-// The shared scan control, driven through its own panel buttons against stand-in
+// The scan control, driven through its own panel buttons against stand-in
 // elements: the DOM shim has no events or classList, and the control needs only these.
 async function scannerSections() {
   const fakeEl = () => {
@@ -1002,17 +763,21 @@ async function scannerSections() {
   let qsyOk = true;
   const sc = self.PHH_SCANNER.create({
     ask: async m => { sent.push(m); return { ok: true, result: { state: 'tuned', hz: 1, mode: 'CW' } }; },
-    settings: () => settings, hunted: () => null, spots: () => spots,
+    settings: () => settings, spots: () => spots,
     qsyAvailability: () => (qsyOk ? { ok: true, why: '' } : { ok: false, why: 'Your connector is not running.' }),
     pairsInOrder: () => pairs, findRow: () => null, schedule() {}, isDead: () => false
   });
 
   section('scanner: the panel and its controls');
   sc.apply();
-  const [start, pause, back, count, filterLabel, msg] = panel.body.children;
+  const [start, pause, back, count, msg] = panel.body.children;
   check('panel shown when the scan is switched on', !!panel, true);
+  check('five controls: three buttons, counter, message', panel.body.children.length, 5);
   check('ready before starting', count.textContent, 'ready');
-  check('new-parks filter disabled while signed out', filterLabel.children[0].disabled, true);
+  // The site's Need/ATNO filter narrows the list; the panel has no filter of its own.
+  check('no new-parks checkbox', panel.body.children.some(k => k.type === 'checkbox'
+    || (k.children || []).some(c => c.type === 'checkbox')), false);
+  check('start button points at the site filter', /Need\/ATNO/.test(start.title), true);
 
   section('scanner: start tunes the first spot and marks its row');
   start.fire('click');
@@ -1050,30 +815,6 @@ async function scannerSections() {
   check('stopped', start.textContent, '▶');
   check('marker cleared', rowA.classList.contains('phh-scanning'), false);
   sc.destroy();
-
-  section('scanner: a site with its own hunted filter gets no checkbox');
-  {
-    const sent2 = [];
-    const s2 = { enableScan: true, enableQsy: true, scanDwellSec: '60', scanNewParksOnly: true };
-    const sc2 = self.PHH_SCANNER.create({
-      ask: async m => { sent2.push(m); return { ok: true, result: { state: 'tuned' } }; },
-      settings: () => s2, hunted: () => ({ state: 'ok', parks: new Set(['DE-0604']) }),
-      spots: () => spots, qsyAvailability: () => ({ ok: true, why: '' }),
-      pairsInOrder: () => pairs, findRow: () => null, schedule() {}, isDead: () => false,
-      newParksFilter: false, startHint: 'Use the site filter.'
-    });
-    sc2.apply();
-    const kids = panel.body.children;
-    check('no checkbox in the panel', kids.some(k => (k.children || []).some(c => c.type === 'checkbox')), false);
-    check('five controls: three buttons, counter, message', kids.length, 5);
-    check('start button points at the site filter', kids[0].title,
-          'Start scanning down the list. Use the site filter.');
-    kids[0].fire('click');
-    await new Promise(r => setTimeout(r, 0));
-    check('the shared new-parks setting is ignored: a hunted park is still scanned',
-          sent2.map(m => m.spot.activator), ['DF9HC']);
-    sc2.destroy();
-  }
   globalThis.document = savedDoc;
 }
 

@@ -1,8 +1,7 @@
 // Frequency -> band name.
 //
-// The spot feed carries no band field, but band is the dimension awards are counted
-// on, so this sits on the critical path for the needed/dupe indicators - not just for
-// the band-edge warning it was first written for.
+// The spot feed carries no band field. Band is what the QSY and LOG controls warn on (a
+// frequency in no band) and what a re-spot and a logged contact are filed under.
 //
 // Names must match POTA's own vocabulary exactly, because every comparison against
 // logbook and award data is string equality. Observed live: 160M 80M 60M 40M 30M 20M
@@ -59,7 +58,7 @@
   // null is a real answer, not a failure: it usually means a magnitude typo - MHz
   // entered where kHz was expected. A live example was "2400.042027", a genuine
   // 13 cm operation recorded in MHz, which as kHz lands at 2.4 MHz and is bandless.
-  // Callers must make no needed/dupe claim about such a spot (FR-2.11).
+  // Callers warn about such a spot rather than refuse it (FR-2.11).
   function bandFor(freq) {
     const khz = toKHz(freq);
     if (khz === null) return null;

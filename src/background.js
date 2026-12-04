@@ -97,20 +97,15 @@ async function activatorName(call) {
 
 // Read fresh on every use, never held anywhere.
 //
-// No refresh flow is implemented, and this is now verified rather than assumed: the
-// token was observed renewing itself the moment its countdown reached zero. The site
-// must do this - its own API calls would fail otherwise - and it writes the new token
-// back to the same cookie, so re-reading picks it up for free. That avoids implementing
-// Cognito InitiateAuth, avoids a host permission for the Cognito endpoint, and means the
-// refresh token is never touched at all.
+// No refresh flow is implemented: the site renews its own session every minute
+// (refreshAuthToken -> userStore.updateAuthToken), since its own API calls would fail
+// otherwise, and the extension reads whatever the site currently holds. That avoids
+// implementing Cognito InitiateAuth, avoids a host permission for the Cognito endpoint,
+// and means the refresh token is never touched at all.
 //
-// Renewal is lazy, at expiry rather than ahead of it, so there is a brief window where
-// the cookie holds a dead token. It is handled by not caching failures: only a
-// successful result is stored, so the retry a few minutes later succeeds once the site
-// has polled. With a twelve-hour cache the extension needs a live token about twice a
-// day, making that window very unlikely to be hit at all.
-//
-// The token is supplied by the content script, which reads it from the page.
+// The token is supplied by the content script, which reads it from the page's cookie.
+// That copy can be stale (below); only a successful result is cached, so a failure is
+// simply retried later.
 //
 // It is a cookie, but the chrome.cookies API cannot see it here. Verified:
 // chrome.permissions.getAll() confirmed the "cookies" permission and both host origins
@@ -126,14 +121,14 @@ async function activatorName(call) {
 // cookie is not HttpOnly and any script on the page can already read it, so this
 // exposes nothing new. It is still never persisted here and never logged.
 //
-// next.pota.app (beta) is the exception to "the cookie is current". Measured 2026-10-18:
-// the cookie's idToken had expired 46 hours earlier while the page's own Pinia store
-// (user.token) held one valid for another 53 minutes. The beta renews the session every
-// minute (refreshAuthToken -> userStore.updateAuthToken) and keeps the fresh idToken in
-// the store - which is what it sends as its own Authorization header - but that renewal
-// does not reach the cookie. So when the cookie's copy is dead, the tab the request came
-// from is asked for its store's copy (storeToken). The current site has no such store
-// and is never affected: a live cookie token is used without asking.
+// The cookie is not always current. Measured 2026-10-18 on the next.pota.app beta of
+// today's site: the cookie's idToken had expired 46 hours earlier while the page's own
+// Pinia store (user.token) held one valid for another 53 minutes. The site keeps the
+// fresh idToken in the store - which is what it sends as its own Authorization header -
+// but its renewal does not reach the cookie. So when the cookie's copy is dead, the tab
+// the request came from is asked for its store's copy (storeToken). A live cookie token
+// is used without asking. (The previous pota.app, a Vuex site, did write renewals back
+// to the cookie.)
 //
 // tabId is the tab the request came from, when there is one.
 async function readToken(supplied, source, tabId) {
@@ -165,10 +160,9 @@ async function readToken(supplied, source, tabId) {
   return fallback || { token: null, source: null };
 }
 
-// The idToken next.pota.app keeps in its own Pinia store, read in the page's world (a
-// content script cannot see the page's objects). Not an API - reverse-engineered from
-// the beta's bundle - so any failure is just "no token here", and on the current site,
-// which has no Pinia, the answer is always null.
+// The idToken the site keeps in its own Pinia store, read in the page's world (a content
+// script cannot see the page's objects). Not an API - reverse-engineered from the site's
+// bundle - so any failure is just "no token here".
 async function storeToken(tabId) {
   try {
     const [res] = await chrome.scripting.executeScript({
@@ -527,8 +521,8 @@ async function respot(msg, sender) {
 
     const result = self.PHH_SPOT.interpret(res.status, await res.text().catch(() => ''));
 
-    // Best-effort mirror of what pota.app's own respot dialog does on success: tell the
-    // live page's own Vuex store the spot is hunted, so its own reactive spot list hides
+    // Best-effort mirror of what pota.app's own spot form does on success: tell the
+    // live page's own store the spot is hunted, so its own reactive spot list hides
     // it exactly the way a manual respot through pota.app itself would. A failure here
     // (pota.app's internals changed, tab closed mid-request) must never affect the respot
     // result below - it's a UI nicety layered on a respot that has already landed.
@@ -552,8 +546,8 @@ async function respot(msg, sender) {
 
     // The reply carries a spot list, but deliberately NOT into spotCache: it is the
     // unaggregated shape, without the hunterLast*/activatorLast* fields that /v1/spots
-    // carries and the content script reads. Seeding the cache from it silently dropped
-    // activatorLastComments from every row until the cache expired.
+    // carries. Seeding the cache from it once silently dropped activatorLastComments from
+    // every row of the previous site's annotations until the cache expired.
     if (result.state !== 'spotted') await rollBack();
     return { state: result.state, text: result.text, sent: built.body };
   } finally {
@@ -561,28 +555,22 @@ async function respot(msg, sender) {
   }
 }
 
-// Dispatches pota.app's own `addHunted` Vuex action directly on the live page, the same
-// action its own respot dialog calls after a successful POST /spot. This is not a public
-// API - it's reverse-engineered from pota.app's client bundle (see docs/SPOT_HUNTED.md) -
-// so it's wrapped in try/catch on the page side: if pota.app's internals change, this
-// silently stops working rather than throwing anywhere that matters.
-//
-// next.pota.app (beta) has the same action on its Pinia `spots` store instead of Vuex;
-// its own spot form calls spotsStore.addHunted() with the same payload. Whichever store
-// the page has is used.
+// Calls pota.app's own `addHunted` action on its Pinia `spots` store, on the live page -
+// the same call its own spot form makes after a successful POST /spot, with the same
+// payload. This is not a public API - it's reverse-engineered from pota.app's client
+// bundle (see docs/SPOT_HUNTED.md) - so it's wrapped in try/catch on the page side: if
+// pota.app's internals change, this silently stops working rather than throwing anywhere
+// that matters.
 async function markHuntedOnPage(tabId, payload) {
   await chrome.scripting.executeScript({
     target: { tabId },
     world: 'MAIN',
     func: (e) => {
       try {
-        const app = document.querySelector('#app');
-        const vuex = app?.__vue__?.$store;                                   // pota.app
-        if (vuex) { vuex.dispatch('addHunted', e); return; }
-        const pinia = app?.__vue_app__?.config?.globalProperties?.$pinia;    // next.pota.app
+        const pinia = document.querySelector('#app')?.__vue_app__?.config?.globalProperties?.$pinia;
         pinia?._s?.get('spots')?.addHunted?.(e);
       } catch (_) {
-        // pota.app's internal Vue/Vuex/Pinia structure may have changed; nothing to do here.
+        // pota.app's internal Vue/Pinia structure may have changed; nothing to do here.
       }
     },
     args: [payload]

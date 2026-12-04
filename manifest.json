@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "POTA Hunter Helper",
   "version": "0.6.0",
-  "description": "Annotates the POTA.app spot list with information hunters need at a glance.",
+  "description": "Adds QSY, logging, re-spotting, a scan and an antenna switch to the POTA.app spot list.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -32,14 +32,13 @@
   "content_scripts": [
     {
       "matches": [
-        "https://pota.app/*"
+        "https://pota.app/*",
+        "https://next.pota.app/*"
       ],
       "js": [
         "src/lib/settings.js",
         "src/lib/bands.js",
         "src/lib/parks.js",
-        "src/lib/spotinfo.js",
-        "src/lib/hunted.js",
         "src/lib/logqso.js",
         "src/lib/qsy.js",
         "src/lib/connector.js",
@@ -52,34 +51,6 @@
         "src/content/actions.js",
         "src/content/scanner.js",
         "src/content/main.js",
-        "src/content/antennabar.js"
-      ],
-      "css": [
-        "src/content/styles.css"
-      ],
-      "run_at": "document_idle"
-    },
-    {
-      "matches": [
-        "https://next.pota.app/*"
-      ],
-      "js": [
-        "src/lib/settings.js",
-        "src/lib/bands.js",
-        "src/lib/parks.js",
-        "src/lib/hunted.js",
-        "src/lib/logqso.js",
-        "src/lib/qsy.js",
-        "src/lib/connector.js",
-        "src/lib/spot.js",
-        "src/lib/antenna.js",
-        "src/lib/scan.js",
-        "src/content/floatpanel.js",
-        "src/content/adapters.js",
-        "src/content/logpanel.js",
-        "src/content/actions.js",
-        "src/content/scanner.js",
-        "src/content/next.js",
         "src/content/antennabar.js"
       ],
       "css": [
