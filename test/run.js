@@ -279,6 +279,59 @@ check('an unknown digital mode', QS.radioMode({ mode: 'JS8', frequency: '14078' 
 check('a real radio mode passes through', QS.radioMode({ mode: 'AM', frequency: '3885' }, {}), 'AM');
 check('no mode, no answer', QS.radioMode({ mode: '', frequency: '14032' }, {}), null);
 
+// ---------------------------------------------------------------- radios
+load('../src/lib/radios.js');
+const RA = self.PHH_RADIOS;
+
+section('radios: which radios a connector offers');
+{
+  const two = { state: 'ok', capabilities: ['qso', 'qsy'],
+                radios: [{ id: 'kx3', name: 'Elecraft KX3' }, { id: 'ftx1', name: 'Yaesu FTX-1' }] };
+  check('both, in the connector\'s order', RA.list(two).map(r => r.id), ['kx3', 'ftx1']);
+  check('a choice to make', RA.choosable(two), true);
+  // A connector from before multi-radio support lists none but still tunes its one rig.
+  const old = { state: 'ok', capabilities: ['qso', 'qsy'] };
+  check('an older connector is one unnamed radio', RA.list(old), [{ id: '', name: '' }]);
+  check('nothing to choose there', RA.choosable(old), false);
+  check('logging only: no radios', RA.list({ state: 'ok', capabilities: ['qso'], radios: [] }), []);
+  check('connector down: no radios', RA.list({ state: 'unreachable' }), []);
+  check('a name defaults to the id', RA.list({ state: 'ok', capabilities: ['qsy'], radios: [{ id: 'a' }] }),
+        [{ id: 'a', name: 'a' }]);
+
+  check('nothing saved: the connector\'s first', RA.selected({}, two).id, 'kx3');
+  check('the saved choice', RA.selected({ activeRadio: 'ftx1' }, two).id, 'ftx1');
+  // Restarted without that radio: fall back, but keep the choice for when it returns.
+  check('a saved radio the connector lacks falls back', RA.selected({ activeRadio: 'ic705' }, two).id, 'kx3');
+  check('nothing to tune, nothing selected', RA.selected({ activeRadio: 'kx3' }, { state: 'unreachable' }), null);
+}
+
+section('radios: each rig\'s own mode names, falling back to the shared ones');
+{
+  const s = { qsyCwMode: 'CW', qsyDataMode: 'USB',
+              radioModes: { ftx1: { cw: '', data: 'PKTUSB' }, kx3: { cw: 'CWR' } } };
+  const ftx1 = { id: 'ftx1', name: 'Yaesu FTX-1' }, kx3 = { id: 'kx3', name: 'Elecraft KX3' };
+  check('FT8 on the FTX-1', QS.radioMode({ mode: 'FT8', frequency: '14074' }, RA.modeSettings(s, ftx1)), 'PKTUSB');
+  check('an empty name uses the shared one', QS.radioMode({ mode: 'CW', frequency: '7030' }, RA.modeSettings(s, ftx1)), 'CW');
+  check('CW on the KX3', QS.radioMode({ mode: 'CW', frequency: '7030' }, RA.modeSettings(s, kx3)), 'CWR');
+  check('FT8 on the KX3: shared', QS.radioMode({ mode: 'FT8', frequency: '14074' }, RA.modeSettings(s, kx3)), 'USB');
+  check('no radio: shared', QS.radioMode({ mode: 'FT8', frequency: '14074' }, RA.modeSettings(s, null)), 'USB');
+}
+
+section('radios: transmit power is remembered per radio');
+{
+  const kx3 = { id: 'kx3', name: 'Elecraft KX3' }, ftx1 = { id: 'ftx1', name: 'Yaesu FTX-1' };
+  const s = { lastTxPower: '10', radioTxPower: { ftx1: '6' } };
+  check('this radio\'s own', RA.txPower(s, ftx1), '6');
+  check('none yet on this radio: the last power logged', RA.txPower(s, kx3), '10');
+  check('saving on one keeps the other', RA.txPowerPatch(s, kx3, ' 12 '),
+        { lastTxPower: '12', radioTxPower: { ftx1: '6', kx3: '12' } });
+  check('an unnamed radio keeps only the shared value', RA.txPowerPatch(s, { id: '', name: '' }, '5'),
+        { lastTxPower: '5' });
+  check('a blank power saves nothing', RA.txPowerPatch(s, kx3, ''), null);
+  check('MY_RIG is the radio\'s name', RA.myRig(ftx1), 'Yaesu FTX-1');
+  check('an unnamed radio records no MY_RIG', RA.myRig({ id: '', name: '' }), null);
+}
+
 // ---------------------------------------------------------------- connector (v1)
 load('../src/lib/connector.js');
 const CO = self.PHH_CONNECTOR;
@@ -348,6 +401,27 @@ section('connector: the QSY request body');
   check('no mode yields no body', CO.buildQsy({ mode: '', frequency: '14074' }, {}).body, undefined);
 }
 
+section('connector: which radio a request is for');
+{
+  const ftx1 = { id: 'ftx1', name: 'Yaesu FTX-1' };
+  const settings = { proxyHost: 'localhost', proxyPort: 8073, qsyDataMode: 'USB',
+                     radioModes: { ftx1: { data: 'PKTUSB' } } };
+  const built = CO.buildQsy({ mode: 'FT8', frequency: '14074' }, settings, ftx1);
+  check('QSY names the radio, in its own mode name', built.body,
+        { frequencyHz: 14074000, mode: 'PKTUSB', radio: 'ftx1' });
+  check('and reports its name back', built.radioName, 'Yaesu FTX-1');
+  // An older connector's one radio has no id: send none, and it tunes its default.
+  check('no id, no radio field', 'radio' in CO.buildQsy({ mode: 'CW', frequency: '7030' }, {},
+        { id: '', name: '' }).body, false);
+
+  const spot = { activator: 'K5KHK', reference: 'US-4558', frequency: '7030', mode: 'CW',
+                 locationDesc: 'US-CO' };
+  const input = { rstSent: '599', rstRcvd: '599' };
+  check('a contact records MY_RIG', CO.buildQso(spot, input, {}, new Date(), ftx1).body.fields,
+        { MY_RIG: 'Yaesu FTX-1' });
+  check('no radio, no fields', 'fields' in CO.buildQso(spot, input, {}, new Date(), null).body, false);
+}
+
 section('connector: reading the reply');
 const qsoState = (s, b) => CO.interpretQso(s, b).state;
 check('logged', qsoState(200, '{"ok":true,"results":[{"call":"K5KHK","status":"logged"}]}'), 'logged');
@@ -374,6 +448,13 @@ check('health reports capabilities', CO.interpretHealth(200,
 check('a connector with no radio offers only qso',
   CO.interpretHealth(200, '{"ok":true,"capabilities":["qso"]}').capabilities, ['qso']);
 check('health on an old connector', CO.interpretHealth(404, '').state, 'too-old');
+check('health passes the radios on', CO.interpretHealth(200,
+  '{"ok":true,"capabilities":["qsy"],"radios":[{"id":"kx3","name":"KX3"}]}').radios,
+  [{ id: 'kx3', name: 'KX3' }]);
+check('a connector predating radios lists none', CO.interpretHealth(200,
+  '{"ok":true,"capabilities":["qsy"]}').radios, []);
+check('tuned names the radio', CO.interpretQsy(200,
+  '{"ok":true,"frequencyHz":7030000,"mode":"CW","radio":"ftx1"}').radio, 'ftx1');
 
 // ---------------------------------------------------------------- antenna switch
 load('../src/lib/antenna.js');

@@ -51,17 +51,25 @@
       ? { ok: true, why: '' }
       : { ok: false, why: connectorReason() };
 
+    // Which radio a tune goes to, named only when there is a choice - with one radio,
+    // "the radio" is unambiguous and its name is noise.
+    function radioLabel() {
+      if (!self.PHH_RADIOS.choosable(connector())) return 'the radio';
+      return self.PHH_RADIOS.selected(settings(), connector())?.name || 'the radio';
+    }
+
     const tuneTitle = (spot, band) => band
-      ? `Tune the radio to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
+      ? `Tune ${radioLabel()} to ${spot.frequency} kHz ${spot.mode || ''}`.trim()
       : `${spot.frequency} kHz is in no amateur band — probably mistyped. ` +
-        'Tuning there anyway is up to you.';
+        `Tuning ${radioLabel()} there anyway is up to you.`;
 
     // One message table. It was written out inline when only the chip could tune; a second
     // caller is exactly how two copies of one rule start to drift.
     function qsyOutcome(r) {
       switch (r.state) {
         case 'tuned':
-          return { cls: 'ok', glyph: '✓', message: `Tuned to ${r.hz} Hz ${r.mode}` };
+          return { cls: 'ok', glyph: '✓',
+                   message: `Tuned ${r.radioName ? r.radioName + ' ' : ''}to ${r.hz} Hz ${r.mode}` };
         case 'invalid':
           return { cls: 'bad', glyph: '!', message: 'Not sent: ' + r.problems.join('; ') };
         case 'disabled':
@@ -157,7 +165,11 @@
     // calling this - it is the one part that depends on the page. onLogged(record, state)
     // is told about a contact that is now in the log, for page-specific follow-up.
     function openLog(spot, anchor, { onLogged } = {}) {
-      self.PHH_LOGPANEL.open(spot, settings(), async input => {
+      // The power last logged on the selected radio, not on whichever was used last.
+      const s = settings();
+      const radio = self.PHH_RADIOS.selected(s, connector());
+      const formSettings = { ...s, lastTxPower: self.PHH_RADIOS.txPower(s, radio) };
+      self.PHH_LOGPANEL.open(spot, formSettings, async input => {
         // The operator may have corrected the spotted frequency or mode; theirs wins,
         // since both are chosen by whoever posted the spot and are sometimes wrong
         // (DR-5.5).

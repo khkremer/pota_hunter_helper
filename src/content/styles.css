@@ -308,6 +308,35 @@ button.phh-qsy.phh-warn { border-style: dashed; color: #b3261e; }
   cursor: not-allowed;
 }
 
+/* --- radio selector (rigbar.js) ----------------------------------------
+   Above the scan panel (bottom: 56px), which sits above the antenna panel, so the
+   three do not overlap in their default spots. */
+.phh-rigbar { bottom: 100px; }
+.phh-rigbar-btn {
+  font: inherit;
+  padding: 3px 8px;
+  border: 1px solid GrayText;
+  border-radius: 4px;
+  background: ButtonFace;
+  color: ButtonText;
+  cursor: pointer;
+}
+.phh-rigbar-btn:hover:not(:disabled) { background: rgba(127, 127, 127, .22); }
+/* The selected radio. Colour plus weight, never colour alone (FR-2.7), as on the
+   antenna panel. */
+.phh-rigbar-btn.phh-rigbar-on {
+  background: #1b5e20;
+  color: #fff;
+  border-color: #1b5e20;
+  font-weight: 700;
+}
+/* Connector not answering: nothing here can act, so it does not look like it can. */
+.phh-rigbar.phh-rigbar-down .phh-rigbar-btn {
+  text-decoration: line-through;
+  opacity: .5;
+  cursor: not-allowed;
+}
+
 /* The row the scan is tuned to right now. A class on the site's own row, re-asserted
    every pass and stripped on stop / shutdown.
 

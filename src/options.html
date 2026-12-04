@@ -92,6 +92,14 @@
       <code>USB</code> for FT8, another <code>PKTUSB</code> or <code>DATA-U</code>, and CW
       may need <code>CWR</code>. Phone needs no setting — sideband follows the band.</p>
 
+    <!-- Filled in by options.js when the connector lists more than one radio. -->
+    <div id="radio_modes" hidden>
+      <p class="hint" style="margin:10px 0 4px">Your connector has more than one radio.
+        Each can have its own mode names; leave a field empty to use the ones above. Pick
+        the radio QSY tunes with the <strong>RIG</strong> panel on the spot list.</p>
+      <table id="radio_modes_table"></table>
+    </div>
+
     <label style="margin-top:10px"><input type="checkbox" data-key="prefillParkComment">
       <span><span class="name">Prefill the comment with the park</span>
       <span class="hint">Fills the comment field with
@@ -209,6 +217,7 @@
   <script src="lib/settings.js"></script>
   <script src="lib/csv.js"></script>
   <script src="lib/antenna.js"></script>
+  <script src="lib/radios.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

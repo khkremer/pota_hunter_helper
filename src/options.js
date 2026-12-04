@@ -126,9 +126,68 @@
           ? 'Found something, but it does not speak this API — update your connector.'
         : r.state !== 'ok' ? `Reached it, but it replied: ${r.text}`
         : `${r.name} ${r.version} — ${r.capabilities.join(' and ') || 'nothing'} available` +
-          (r.capabilities.includes('qsy') ? '' : ' (no radio configured)') + '.';
+          (r.capabilities.includes('qsy') ? '' : ' (no radio configured)') + '.' +
+          (r.radios?.length > 1 ? ` Radios: ${r.radios.map(x => x.name || x.id).join(', ')}.` : '');
+      if (r?.state === 'ok') showRadioModes(r);
     });
   });
+
+  // --- per-radio mode names ----------------------------------------------------
+  //
+  // Only the connector knows which radios there are, so these rows are built from its
+  // answer - on load when it is reachable, and again after "Test connection". With one
+  // radio the shared fields above are all there is, and the section stays hidden.
+  const radioModesBox = document.getElementById('radio_modes');
+  const radioModesTable = document.getElementById('radio_modes_table');
+
+  async function showRadioModes(status) {
+    const radios = self.PHH_RADIOS.list(status);
+    radioModesBox.hidden = radios.length < 2;
+    if (radioModesBox.hidden) return;
+
+    const s = await load();
+    radioModesTable.replaceChildren();
+    for (const r of radios) {
+      const own = s.radioModes?.[r.id] || {};
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      name.textContent = r.name;
+      name.style.paddingRight = '10px';
+      tr.append(name);
+      for (const [field, label, size, shared] of [
+        ['cw', 'CW', 6, s.qsyCwMode || 'CW'],
+        ['data', 'data', 8, s.qsyDataMode || 'USB']
+      ]) {
+        const td = document.createElement('td');
+        td.className = 'hint';
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.size = size;
+        input.placeholder = shared;
+        input.value = own[field] || '';
+        input.addEventListener('change', async () => {
+          // Read fresh: another field may have been saved since this row was built.
+          const cur = await load();
+          const all = { ...(cur.radioModes || {}) };
+          all[r.id] = { ...(all[r.id] || {}), [field]: input.value.trim().toUpperCase() };
+          input.value = all[r.id][field];
+          await save({ radioModes: all });
+          flash();
+        });
+        td.append(label + ' ', input, ' ');
+        tr.append(td);
+      }
+      radioModesTable.append(tr);
+    }
+  }
+
+  // Asked on load only when permission is already there: asking for it needs a click.
+  if ((settings.enableLogging || settings.enableQsy) &&
+      await chrome.permissions.contains({ origins: [proxyOrigin(settings)] })) {
+    chrome.runtime.sendMessage({ type: 'connector', force: true }, res => {
+      if (res?.ok) showRadioModes(res.status);
+    });
+  }
 
   // --- antenna switch connection test --------------------------------------
   const antTestBtn = document.getElementById('antenna_test');

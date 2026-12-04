@@ -41,6 +41,7 @@
         "src/lib/parks.js",
         "src/lib/logqso.js",
         "src/lib/qsy.js",
+        "src/lib/radios.js",
         "src/lib/connector.js",
         "src/lib/spot.js",
         "src/lib/antenna.js",
@@ -51,7 +52,8 @@
         "src/content/actions.js",
         "src/content/scanner.js",
         "src/content/main.js",
-        "src/content/antennabar.js"
+        "src/content/antennabar.js",
+        "src/content/rigbar.js"
       ],
       "css": [
         "src/content/styles.css"

@@ -48,8 +48,9 @@
     return problems;
   }
 
-  // Returns { url, body } or { problems }.
-  function buildQso(spot, input, settings, now = new Date()) {
+  // Returns { url, body } or { problems }. `radio` is the one selected for tuning, from
+  // PHH_RADIOS.selected(); a contact made on it records its name as ADIF MY_RIG.
+  function buildQso(spot, input, settings, now = new Date(), radio = null) {
     const problems = validateQso(spot, input);
     if (problems.length) return { problems };
 
@@ -74,24 +75,34 @@
     if (pwr) body.txPowerW = Number(pwr);
     const comment = String(input.comment ?? '').trim();
     if (comment) body.comment = comment;
+    // No field of its own in the API: extra ADIF goes in `fields`, passed through verbatim.
+    const rig = self.PHH_RADIOS.myRig(radio);
+    if (rig) body.fields = { MY_RIG: rig };
 
     return { url: url(settings, 'qso'), body };
   }
 
   // `mode` here is a RADIO mode, already mapped. Choosing it is ours to do - only the
   // client knows the band and the operator's preferences - and the connector passes it
-  // straight to the rig.
-  function buildQsy(spot, settings) {
+  // straight to the rig. Which name a mode goes by depends on the rig, so it is mapped
+  // with the selected radio's own names.
+  //
+  // `radio` comes from PHH_RADIOS.selected(). No id - an older connector with one
+  // radio - sends no `radio` field, and the connector tunes its default.
+  function buildQsy(spot, settings, radio = null) {
     const hz = khzToHz(spot.frequency);
-    const mode = self.PHH_QSY.radioMode(spot, settings);
+    const mode = self.PHH_QSY.radioMode(spot, self.PHH_RADIOS.modeSettings(settings, radio));
     const problems = [];
     if (hz === null) problems.push('frequency is not a number');
     if (!mode) problems.push('the spot has no mode, so the radio cannot be set');
     if (problems.length) return { problems };
+    const body = { frequencyHz: hz, mode };
+    if (radio?.id) body.radio = radio.id;
     return {
       url: url(settings, 'qsy'),
-      body: { frequencyHz: hz, mode },
-      band: self.PHH_BANDS.bandFor(spot.frequency)
+      body,
+      band: self.PHH_BANDS.bandFor(spot.frequency),
+      radioName: radio?.name || ''
     };
   }
 
@@ -123,7 +134,7 @@
     if (status === 404) return { state: 'too-old' };
     const data = parse(body);
     if (status === 200 && data?.ok) {
-      return { state: 'tuned', hz: data.frequencyHz, mode: data.mode, text: 'OK' };
+      return { state: 'tuned', hz: data.frequencyHz, mode: data.mode, radio: data.radio, text: 'OK' };
     }
     // 400 is our fault, 502 the radio's; the connector's message names which.
     return {
@@ -140,7 +151,10 @@
         state: 'ok',
         name: data.name, version: data.version,
         capabilities: data.capabilities || [],
-        logger: data.logger, rig: data.rig
+        logger: data.logger, rig: data.rig,
+        // Absent from a connector that predates multi-radio; PHH_RADIOS.list() reads
+        // that as a single unnamed radio.
+        radios: Array.isArray(data.radios) ? data.radios : []
       };
     }
     return { state: 'failed', text: data?.error || `HTTP ${status}` };

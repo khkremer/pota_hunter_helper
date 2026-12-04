@@ -336,9 +336,12 @@
     if (!wanted()) return;
     ask({ type: 'connector' }).then(res => {
       if (!res?.ok) return;
-      const before = connector.state + (connector.capabilities || []).join();
+      // The radios count too: QSY tooltips name the selected one.
+      const sig = c => c.state + (c.capabilities || []).join() +
+        (c.radios || []).map(r => r.id + ':' + r.name).join();
+      const before = sig(connector);
       connector = res.status;
-      const after = connector.state + (connector.capabilities || []).join();
+      const after = sig(connector);
       if (before !== after) { settingsGen++; scanner.connectorChanged(); schedule(); }
     });
   }
