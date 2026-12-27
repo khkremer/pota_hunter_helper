@@ -1,7 +1,8 @@
 # POTA Hunter Helper
 
-A Chrome extension for [POTA.app](https://pota.app) that tunes your radio to a spot, logs
-the contact, re-spots it, scans down the list, and switches your antenna.
+An extension for Chromium-based browsers (Chrome, Vivaldi, Edge, Brave) for
+[POTA.app](https://pota.app) that tunes your radio to a spot, logs the contact, re-spots
+it, scans down the list, and switches your antenna.
 
 This is an independent implementation. It is not derived from, affiliated with, or a
 continuation of any earlier POTA browser extension.
@@ -26,15 +27,16 @@ Preferences take effect immediately, without reloading the page.
 Before 2026-10, pota.app was a different site, and the extension also annotated each spot
 with chips — new park, new region, band, time remaining, who spotted it, RBN signal
 strength, lookup links. The new site covers most of that itself, so those were retired
-with the old site; they remain in the git history (version 0.6.0 and earlier).
+with the old site; they remain in the git history, tagged `v0.6.0`.
 
 ## Install
 
-1. `chrome://extensions` → enable **Developer mode**
+1. Open the browser's extensions page (`chrome://extensions`; in Vivaldi
+   `vivaldi://extensions`, in Edge `edge://extensions`) → enable **Developer mode**
 2. **Load unpacked** → select this directory
 3. Open <https://pota.app> and view the spot list
 
-Preferences are at `chrome://extensions` → **Details** → **Extension options**.
+Preferences are on the extensions page → **Details** → **Extension options**.
 
 ## Signing in
 
@@ -48,11 +50,11 @@ re-spotting does not.
 
 ## Logging and rig control
 
-Both talk to a local connector — **pota-connector**, or anything serving the same
+Both talk to a local connector — [**pota-connector**](https://github.com/khkremer/pota_connector), or anything serving the same
 endpoints — which forwards contacts to your logging program and tunes your radio via
 hamlib's `rigctl`.
 
-Both are **off until you configure them**, and Chrome asks permission for that one
+Both are **off until you configure them**, and the browser asks permission for that one
 address when you switch either on.
 
 If the connector is not running, `LOG` and `QSY` appear struck through and do nothing,
@@ -100,7 +102,7 @@ buttons: `All Off` and one per position, labelled and polled at an interval you 
 position is on at a time. It sits bottom-right by default; drag the `ANT` handle to move
 it, and the spot is remembered.
 
-Off until you configure it, with Chrome asking permission for the Node-RED address when
+Off until you configure it, with the browser asking permission for the Node-RED address when
 you switch it on. It polls for the real position rather than trusting its last write, so
 throwing the switch elsewhere is reflected within one interval. If Node-RED is
 unreachable the buttons strike through; if Node-RED answers but the switch itself does

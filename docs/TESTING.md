@@ -27,7 +27,7 @@ spots each, one a compound callsign (`K4SWL/P`), with the navigation drawer's
 Synthetic cases cover what captured markup cannot: a spot with no park reference, one with
 an empty activator, and a page with no spot list at all.
 
-The previous site's fixtures and adapter tests are in the git history (0.6.0 and earlier).
+The previous site's fixtures and adapter tests are in the git history, tagged `v0.6.0`.
 
 Full-page captures are useful when the site changes and are ignored by git — `tmp/` is
 where they go.
@@ -50,7 +50,7 @@ false "not caught" results that look like coverage gaps.
 
 ## What the tests do not cover
 
-`src/background.js` needs Chrome APIs and is not exercised. Reintroducing a bug there
+`src/background.js` needs the browser's extension APIs and is not exercised. Reintroducing a bug there
 would still pass the suite — which is exactly how a successful tune came to be reported as
 a failure. The protection for that class of defect is the API shape (a required argument
 that throws when omitted), not the tests.
