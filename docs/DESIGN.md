@@ -80,7 +80,7 @@ needed park, needed region, band, time remaining, who spotted it, RBN signal str
 speed, the activator's comment, and QRZ/RBN/PSK Reporter links. The new site shows the
 needed park, the comment and the region itself, so the annotations were retired with the
 old site rather than ported. Their code, and the measurements behind them (multi-region
-parks, absence rather than counts for a new region), are in the git history up to 0.6.0.
+parks, absence rather than counts for a new region), are in the git history, tagged `v0.6.0`.
 
 ## Band
 

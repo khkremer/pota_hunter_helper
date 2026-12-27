@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "POTA Hunter Helper",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Adds QSY, logging, re-spotting, a scan and an antenna switch to the POTA.app spot list.",
   "icons": {
     "16": "icons/icon-16.png",
