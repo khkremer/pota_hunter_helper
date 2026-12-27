@@ -50,7 +50,7 @@ re-spotting does not.
 
 ## Logging and rig control
 
-Both talk to a local connector — **pota-connector**, or anything serving the same
+Both talk to a local connector — [**pota-connector**](https://github.com/khkremer/pota_connector), or anything serving the same
 endpoints — which forwards contacts to your logging program and tunes your radio via
 hamlib's `rigctl`.
 
